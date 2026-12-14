@@ -471,6 +471,25 @@ public sealed class MainWindow : Window
             if (s != null) { await CompleteLogin(s); return; }
         }
         ShowLogin(null, false);
+        await ShowInitialCredentials();
+    }
+
+    /// <summary>Einmalige Anzeige der beim Erststart zufällig erzeugten Zugangsdaten (nicht im Quellcode hinterlegt, nirgends gespeichert).</summary>
+    private async Task ShowInitialCredentials()
+    {
+        var creds = NEOS.Core.Data.Seed.LastCredentials.ToList();
+        if (creds.Count == 0) return;
+        NEOS.Core.Data.Seed.LastCredentials.Clear();
+        var text = string.Join("\n", creds.GroupBy(c => c.password).Select(g => $"{string.Join(", ", g.Select(c => c.user))}:  {g.Key}{(g.Any(c => c.mustChange) ? "   (Änderung bei erster Anmeldung erforderlich)" : "   (fiktive Testbenutzer)")}"));
+        var box = new SelectableTextBlock { Text = text, FontFamily = new Avalonia.Media.FontFamily("Consolas, Cascadia Mono, monospace"), FontSize = 13, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var info = new TextBlock
+        {
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12.5,
+            Text = "Die Datenbank wurde neu angelegt. Die folgenden Erststart-Zugangsdaten wurden zufällig erzeugt und werden NUR JETZT angezeigt. Bitte sicher notieren bzw. an die zuständige Person übergeben. Das Administratorpasswort muss bei der ersten Anmeldung geändert werden.",
+        };
+        var copy = Look.Btn("In Zwischenablage kopieren", Icons.ContentCopy, "secondary", async () => { if (Clipboard != null) { await Clipboard.SetTextAsync(text); Toasts.Show("Kopiert – Zwischenablage nach Übertragung leeren.", "ok"); } });
+        await Dialogs.Show("Erststart – Zugangsdaten", Look.V(12, info, new Border { Background = Look.B("#F4F8FD"), Padding = new Avalonia.Thickness(12), CornerRadius = new Avalonia.CornerRadius(6), Child = box }, copy),
+            new[] { ("ok", "Notiert", "primary") }, 620, Icons.Key);
     }
 
     private void ShowBusy(string text)
@@ -626,7 +645,7 @@ public sealed class MainWindow : Window
     {
         if (AppState.Session == null || _locked) return;
         _locked = true;
-        ShowLogin("Die Sitzung ist abgelaufen oder der Server wurde neu gestartet. Bitte erneut anmelden.", false, AppState.Session.Username);
+        ShowLogin("Die Sitzung ist abgelaufen. Bitte erneut anmelden.", false, AppState.Session.Username);
     }
 
     /// <summary>Datenbestand neu öffnen (nach Beitritt, Wiederherstellung oder Änderung der Peer-Einstellungen).</summary>

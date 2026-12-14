@@ -8,8 +8,22 @@ namespace NEOS.Core.Data;
 /// <summary>Initiale Konfiguration (Stammdaten, Vorlagen, Benutzer). Wird nur bei leerer Datenbank ausgeführt.</summary>
 public static class Seed
 {
-    public const string AdminInitialPassword = "NEOS-Start-2026";
-    public const string TestUserPassword = "NEOS-Test-2026";
+    /// <summary>
+    /// Erststart-Passwörter werden zufällig erzeugt (keine im Quellcode hinterlegten Zugangsdaten) und einmalig angezeigt.
+    /// Nur für automatisierte Tests kann über die Umgebungsvariable NEOS_TEST_PASSWORD ein festes Passwort vorgegeben werden.
+    /// </summary>
+    public static string NewInitialPassword()
+    {
+        var fixedPw = Environment.GetEnvironmentVariable("NEOS_TEST_PASSWORD");
+        if (!string.IsNullOrEmpty(fixedPw)) return fixedPw;
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+        var b = System.Security.Cryptography.RandomNumberGenerator.GetBytes(14);
+        var chars = b.Select(x => alphabet[x % alphabet.Length]).ToArray();
+        return $"{new string(chars, 0, 4)}-{new string(chars, 4, 5)}-{new string(chars, 9, 5)}";
+    }
+
+    /// <summary>Beim letzten Erststart erzeugte Zugangsdaten (Benutzer, Passwort, Änderungspflicht) zur einmaligen Anzeige.</summary>
+    public static List<(string user, string password, bool mustChange)> LastCredentials { get; } = new();
 
     public static bool IsEmpty(SqliteConnection c) => c.ExecuteScalar<long>("SELECT count(*) FROM lookups") == 0;
 
@@ -254,21 +268,24 @@ public static class Seed
             c.Execute("INSERT INTO settings(key,value,modified_by,modified_at) VALUES(@k,@v,'system',@now)", new { k, v, now }, tx);
 
         // Benutzer
+        LastCredentials.Clear();
         void U(string username, string display, string? pos, string role, string pw, bool must, string? staffSc)
         {
+            LastCredentials.Add((username, pw, must));
             var (h, s, it) = PasswordHasher.Hash(pw);
             var staff = staffSc is null ? null : c.ExecuteScalar<long?>("SELECT id FROM staff WHERE short_code=@sc", new { sc = staffSc }, tx);
             c.Execute(@"INSERT INTO users(username,display_name,position,staff_id,role,password_hash,password_salt,password_iter,must_change_password,created_at,created_by)
                 VALUES(@username,@display,@pos,@staff,@role,@h,@s,@it,@must,@now,'system')", new { username, display, pos, staff, role, h, s, it, must = must ? 1 : 0, now }, tx);
         }
-        U("admin", "Administrator", "Systemverwaltung", "admin", AdminInitialPassword, true, null);
+        U("admin", "Administrator", "Systemverwaltung", "admin", NewInitialPassword(), true, null);
+            var testPw = NewInitialPassword();
         if (withTestUsers)
         {
-            U("arzt", "Dr. med. A. Meier", "Oberärztin", "arzt", TestUserPassword, false, "Dr. M.");
-            U("planung", "Planung Sekretariat", "Sekretariat", "planung", TestUserPassword, false, null);
-            U("auswertung", "Auswertung (aggregiert)", "Wissenschaft", "auswertung", TestUserPassword, false, null);
-            U("export", "Wissenschaftlicher Export", "Wissenschaft", "export", TestUserPassword, false, null);
-            U("lesen", "Nur Lesezugriff", "Gast", "lesen", TestUserPassword, false, null);
+            U("arzt", "Dr. med. A. Meier", "Oberärztin", "arzt", testPw, false, "Dr. M.");
+            U("planung", "Planung Sekretariat", "Sekretariat", "planung", testPw, false, null);
+            U("auswertung", "Auswertung (aggregiert)", "Wissenschaft", "auswertung", testPw, false, null);
+            U("export", "Wissenschaftlicher Export", "Wissenschaft", "export", testPw, false, null);
+            U("lesen", "Nur Lesezugriff", "Gast", "lesen", testPw, false, null);
         }
         _ = (dsa, ct, mrt, F_Perf, F_Canc, F_Emerg, F_Abs, F_Excl, F_Req, F_Itn, F_Done, F_Run, F_Show, F_Pend, F_Impl, F_Used, F_Plan, F_Main, F_Sup, F_Ass);
     }

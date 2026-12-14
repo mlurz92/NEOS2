@@ -413,17 +413,31 @@ public sealed partial class NeosService : INeosService
 
     // ================================================================ Sitzung
 
+    /// <summary>Begrenzung von Anmeldefehlversuchen je Benutzername (lokal, nicht repliziert): 5 Fehlversuche in 15 min → 5 min Sperre.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<DateTime>> _failed = new(StringComparer.OrdinalIgnoreCase);
+
     public SessionInfo Login(string username, string password)
     {
+        var key = username.Trim();
+        var now = DateTime.UtcNow;
+        var fails = _failed.GetOrAdd(key, _ => new List<DateTime>());
+        lock (fails)
+        {
+            fails.RemoveAll(t => now - t > TimeSpan.FromMinutes(15));
+            if (fails.Count >= 5 && now - fails[^1] < TimeSpan.FromMinutes(5))
+                throw new NeosException($"Zu viele Fehlversuche. Anmeldung für dieses Konto ist für {Math.Ceiling((TimeSpan.FromMinutes(5) - (now - fails[^1])).TotalMinutes)} Minute(n) gesperrt.", "auth");
+        }
         var u = Read(c => c.QueryFirstOrDefault<(long id, string username, string? display, string? position, string role, string? perms, string? hash, string? salt, long? iter, long active, long must, long? staff)>(
             "SELECT id, username, display_name, position, role, permissions, password_hash, password_salt, password_iter, active, must_change_password, staff_id FROM users WHERE username=@username", new { username = username.Trim() }));
         if (u.id == 0 || u.active == 0 || !PasswordHasher.Verify(password, u.hash ?? "", u.salt ?? "", (int)(u.iter ?? PasswordHasher.Iterations)))
         {
             _s = null;
             Write((c, tx) => Audit(c, tx, "login_failed", "users", u.id == 0 ? null : u.id, info: "Benutzer: " + username));
+            lock (fails) fails.Add(DateTime.UtcNow);
             Thread.Sleep(400); // Verlangsamung von Rateversuchen
             throw new NeosException("Benutzername oder Passwort ist falsch bzw. das Konto ist deaktiviert.", "auth");
         }
+        lock (fails) fails.Clear();
         return StartSession(u.id, u.username, u.display, u.position, u.role, u.perms, u.must == 1, u.staff);
     }
 

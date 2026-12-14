@@ -10,7 +10,7 @@ using NEOS.App.Shell;
 // Aufruf: NEOS.Screens <Ausgabeordner> [Benutzer] [Passwort] [Breite] [Höhe]
 var outDir = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "screens");
 var user = args.Length > 1 ? args[1] : "arzt";
-var pw = args.Length > 2 ? args[2] : "NEOS-Test-2026";
+var pw = args.Length > 2 ? args[2] : Environment.GetEnvironmentVariable("NEOS_TEST_PASSWORD") ?? throw new InvalidOperationException("Passwort als Argument oder NEOS_TEST_PASSWORD angeben");
 int w = args.Length > 3 ? int.Parse(args[3]) : 1600, h = args.Length > 4 ? int.Parse(args[4]) : 940;
 Directory.CreateDirectory(outDir);
 

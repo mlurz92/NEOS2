@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>NEOS-Setup</AssemblyName>
+    <RootNamespace>NEOS.Setup</RootNamespace>
+    <ApplicationIcon>..\..\src\NEOS.App\Assets\neos.ico</ApplicationIcon>
+    <ApplicationManifest>setup.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+    <Payload Condition="'$(Payload)' == ''">$(MSBuildProjectDirectory)\payload.zip</Payload>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="Exists('$(Payload)')" />
+  </ItemGroup>
+</Project>

@@ -47,7 +47,7 @@ switch (cmd)
         node.Start();
         var secs = int.Parse(args[3]); var rnd = new Random(int.Parse(args[4]));
         var svc = new NeosService(ctx);
-        svc.Login("planung", Seed.TestUserPassword);
+        svc.Login("planung", Environment.GetEnvironmentVariable("NEOS_TEST_PASSWORD")!);
         var end = DateTime.UtcNow.AddSeconds(secs);
         int edits = 0, errors = 0;
         // Arbeitsphase: gleichzeitige Änderungen auf allen Clients (inkl. gleicher Felder → Konflikte)
