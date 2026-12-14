@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Entwicklungswerkzeug: startet NEOS ohne Bildschirm (Avalonia Headless), navigiert durch alle Module,
+       misst Lade-/Umschaltzeiten und speichert Screenshots. Nur fiktive Testdaten. Nicht Teil der Auslieferung. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.23" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NEOS.App\NEOS.App.csproj" />
+  </ItemGroup>
+</Project>

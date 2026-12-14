@@ -239,7 +239,16 @@ public sealed class MainWindow : Window
             _navButtons.Add((key, b));
             _nav.Children.Add(b);
         }
-        g.Children.Add(_nav);
+        _navIndicator = new Border
+        {
+            Background = Look.B("#2C67B5"), CornerRadius = new CornerRadius(7), Margin = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false, Opacity = 0,
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 8, Color = Color.FromArgb(70, 0, 10, 40) }),
+            Child = new Border { Width = 3, CornerRadius = new CornerRadius(2), Background = Look.B("#9CC8FF"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8) },
+        };
+        var navHost = new Panel { Children = { _navIndicator, _nav } };
+        _nav.LayoutUpdated += (_, _) => UpdateNavIndicator(false);
+        g.Children.Add(navHost);
         var brain = new Image { Source = Asset("brain_glow.png"), Width = 178, Opacity = 0.9, Margin = new Thickness(8, 0, 8, 18), VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
         RenderOptions.SetBitmapInterpolationMode(brain, BitmapInterpolationMode.HighQuality);
         Grid.SetRow(brain, 2);
@@ -247,10 +256,43 @@ public sealed class MainWindow : Window
         return g;
     }
 
+    private Border _navIndicator = null!;
+    private string? _activeNav;
+    private double _indY = double.NaN, _indH = double.NaN;
+    private int _navSeq;
+
+    /// <summary>Positioniert den Auswahlbalken der Navigation (gleitend beim Modulwechsel).</summary>
+    private void UpdateNavIndicator(bool animate)
+    {
+        var b = _navButtons.FirstOrDefault(x => x.key == _activeNav).btn;
+        if (b == null || !b.IsVisible || b.Bounds.Height <= 0) { if (_navIndicator.Opacity != 0) _navIndicator.Opacity = 0; return; }
+        var y = _nav.Margin.Top + b.Bounds.Y;
+        var h = b.Bounds.Height;
+        if (Math.Abs(y - _indY) < 0.5 && Math.Abs(h - _indH) < 0.5 && _navIndicator.Opacity > 0) return;
+        bool first = double.IsNaN(_indY) || _navIndicator.Opacity == 0;
+        _indY = y; _indH = h;
+        _navIndicator.Height = h;
+        Anim.MoveY(_navIndicator, y, animate && !first);
+        _navIndicator.Opacity = 1;
+    }
+
     public async Task Navigate(string key, DateOnly? date = null)
     {
         if (AppState.Session == null) return;
-        if (!_modules.TryGetValue(key, out var m))
+        if (!ModuleAllowed(key, AppState.Session)) { Toasts.Show("Für dieses Modul fehlt die Berechtigung.", "warn"); return; }
+        var seq = ++_navSeq;
+        _activeNav = key;
+        foreach (var (k, b) in _navButtons) b.Classes.Set("active", k == key);
+        UpdateNavIndicator(true);
+        bool isNew = !_modules.TryGetValue(key, out var m);
+        if (isNew)
+        {
+            // Navigation sofort sichtbar reagieren lassen, bevor das Modul aufgebaut wird
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (seq != _navSeq) return;
+            if (_modules.TryGetValue(key, out var existing)) { m = existing; isNew = false; }
+        }
+        if (m == null)
         {
             m = key switch
             {
@@ -269,16 +311,39 @@ public sealed class MainWindow : Window
             };
             _modules[key] = m;
         }
-        if (_current != null && _current != m) { _current.Hide(); }
+        var old = _current;
+        if (old == m)
+        {
+            try { if (date is { } d0) m.OnNavigateDate(d0); await m.Show(); }
+            catch (Exception ex) { ErrorLog.Write("Modul " + key, ex); }
+            return;
+        }
         _current = m;
-        _content.Children.Clear();
-        _content.Children.Add(m);
-        foreach (var (k, b) in _navButtons) b.Classes.Set("active", k == key);
+        // Module bleiben im visuellen Baum (nur ein-/ausgeblendet) – kein erneuter Aufbau beim Wechsel
+        if (!_content.Children.Contains(m)) _content.Children.Add(m);
+        if (old != null)
+        {
+            old.Hide();
+            old.IsHitTestVisible = false;
+            old.ZIndex = 0;
+            var o = old;
+            Anim.FadeOut(o, 110, () => { if (_current != o) o.IsVisible = false; o.IsHitTestVisible = true; });
+        }
+        m.ZIndex = 1;
+        m.Opacity = 0;
+        m.IsVisible = true;
+        m.IsHitTestVisible = true;
+        Task load;
         try
         {
             if (date is { } d) m.OnNavigateDate(d);
-            await m.Show();
+            load = m.Show();
         }
+        catch (Exception ex) { load = Task.FromException(ex); }
+        // Beim ersten Öffnen kurz auf die Daten warten, damit nicht eine leere Ansicht aufblitzt
+        if (isNew) await Task.WhenAny(load, Task.Delay(320));
+        if (seq == _navSeq || _current == m) Anim.FadeIn(m, 10, 230);
+        try { await load; }
         catch (Exception ex)
         {
             ErrorLog.Write("Modul " + key, ex);
@@ -497,6 +562,14 @@ public sealed class MainWindow : Window
         try { var f = Path.Combine(AppConfig.DataDirectory, "letzter_benutzer.txt"); return File.Exists(f) ? File.ReadAllText(f).Trim() : null; } catch { return null; }
     }
 
+    /// <summary>Patientenbezogene Module nur mit Recht „Patientenbezogene Planungsdaten einsehen“, Auswertungen nur mit Auswertungsrecht.</summary>
+    public static bool ModuleAllowed(string key, SessionInfo s) => key switch
+    {
+        "overview" or "day" or "month" or "interventions" or "patients" or "consents" => s.Can(Perm.PatientsView),
+        "analysis" => s.Can(Perm.Analysis),
+        _ => true,
+    };
+
     private async Task CompleteLogin(SessionInfo s)
     {
         ShowBusy("Daten werden geladen …");
@@ -513,9 +586,12 @@ public sealed class MainWindow : Window
         UpdateHeader(); UpdateStatus();
         AppState.StartPolling();
         StartClock();
+        Anim.Enabled = Prefs.Get("ui.animations") != "0";
+        _ = Task.Run(Exporter.CleanupTemp);
+        foreach (var (k, b) in _navButtons) b.IsVisible = ModuleAllowed(k, s);
         var start = AppState.Md.Setting("default_view", "overview");
-        if (!NavItems.Any(n => n.key == start)) start = "overview";
-        foreach (var (k, b) in _navButtons) b.IsVisible = k != "analysis" || s.Can(Perm.Analysis);
+        if (!NavItems.Any(n => n.key == start) || !ModuleAllowed(start, s))
+            start = NavItems.Select(n => n.key).FirstOrDefault(k => ModuleAllowed(k, s)) ?? "settings";
         await Navigate(start);
         var due = await Ui.Load(() => AppState.Svc.GetTasks(false), true);
         if (due != null)
@@ -562,7 +638,7 @@ public sealed class MainWindow : Window
         await Task.Run(() => { try { AppState.Svc.Logout(); } catch { } });
         AppState.Session = null!;
         UndoManager.Clear();
-        _modules.Clear(); _current = null; _content.Children.Clear();
+        _modules.Clear(); _current = null; _content.Children.Clear(); _activeNav = null; _navIndicator.Opacity = 0; _indY = double.NaN;
         _locked = false;
         UpdateHeader();
         ShowLogin(null, false);

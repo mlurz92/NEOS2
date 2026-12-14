@@ -127,11 +127,16 @@ public static class Toasts
                 BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 3, Blur = 14, Color = Color.FromArgb(70, 0, 0, 0) }), Opacity = 0.97,
             };
             Host.Children.Add(b);
+            Anim.SlideIn(b);
             while (Host.Children.Count > 5) Host.Children.RemoveAt(0);
             var duration = ms > 0 ? ms : kind is "error" or "warn" ? 9000 : 3500;
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(duration) };
-            t.Tick += (_, _) => { t.Stop(); Host.Children.Remove(b); };
-            close.Click += (_, _) => { t.Stop(); Host.Children.Remove(b); };
+            void Remove() { t.Stop(); Anim.SlideOut(b, () => Host?.Children.Remove(b)); }
+            t.Tick += (_, _) => Remove();
+            close.Click += (_, _) => Remove();
+            // Beim Überfahren mit der Maus nicht automatisch schließen
+            b.PointerEntered += (_, _) => t.Stop();
+            b.PointerExited += (_, _) => t.Start();
             t.Start();
         });
     }
@@ -148,10 +153,14 @@ public static class Dialogs
         if (Host is null) { tcs.SetResult(null); return tcs.Task; }
         var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(110, 10, 25, 50)) };
         var focusBefore = TopLevel.GetTopLevel(Host)?.FocusManager?.GetFocusedElement() as Control;
+        bool closing = false;
         void Close(string? r)
         {
-            Host?.Children.Remove(overlay);
+            if (closing) return;
+            closing = true;
             tcs.TrySetResult(r);
+            overlay.IsHitTestVisible = false;
+            Anim.FadeOut(overlay, 110, () => Host?.Children.Remove(overlay));
             focusBefore?.Focus();
         }
         var btnPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
@@ -199,6 +208,7 @@ public static class Dialogs
             }
         };
         Host.Children.Add(overlay);
+        Anim.PopIn(card, overlay);
         Dispatcher.UIThread.Post(() =>
         {
             var first = content.GetSelfAndVisualDescendants().OfType<InputElement>().FirstOrDefault(x => x is TextBox or ComboBox or ListBox && x.IsEffectivelyEnabled);

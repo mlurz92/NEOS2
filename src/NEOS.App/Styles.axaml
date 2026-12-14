@@ -120,11 +120,38 @@
     <Setter Property="Background" Value="#1D467F" />
     <Setter Property="Foreground" Value="White" />
   </Style>
+  <!-- Aktiver Eintrag: Hintergrund liefert der gleitende Auswahlbalken (MainWindow) -->
   <Style Selector="Button.nav.active">
-    <Setter Property="Background" Value="#2C67B5" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#3473C2" />
+    <Setter Property="Background" Value="#1AFFFFFF" />
+  </Style>
+  <Style Selector="Button.nav:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.98)" />
+  </Style>
+
+  <!-- Weiche Farbübergänge für alle NEOS-Schaltflächen -->
+  <Style Selector="Button.neos /template/ ContentPresenter, Button.nav /template/ ContentPresenter, Button.segment /template/ ContentPresenter, Button.tab /template/ ContentPresenter, Button.side /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.neos">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.neos:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
   <!-- Eingabefelder -->

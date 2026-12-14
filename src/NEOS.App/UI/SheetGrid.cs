@@ -39,6 +39,7 @@ public sealed class SheetColumn
     public bool Wrap { get; set; }
     public bool Bold { get; set; }
     public bool Muted { get; set; }
+    public TextAlignment? HeaderAlign { get; set; }
     public TextAlignment Align { get; set; } = TextAlignment.Left;
     public Func<object, string?>? Tooltip { get; set; }
     public Func<object, string?>? MergeKey { get; set; }
@@ -74,6 +75,11 @@ public sealed class SheetGrid : Control
     public Func<object, bool>? RowMuted { get; set; }
     public Func<object, double?>? RowMinHeight { get; set; }
     public bool AutoHeight { get; set; }
+    /// <summary>Spalten proportional verkleinern statt horizontal zu scrollen (kompakte Karten).</summary>
+    public bool ShrinkToFit { get; set; }
+    /// <summary>Layoutbedingt ausgeblendete Spalten (unabhängig von Benutzereinstellungen).</summary>
+    public HashSet<string> AutoHidden { get; } = new();
+    private bool Shown(SheetColumn c) => c.Visible && !AutoHidden.Contains(c.Key);
     public double RowHeight { get; set; } = 28;
     public double HeaderHeight { get; set; } = 30;
     public bool ShowHeader { get; set; } = true;
@@ -298,15 +304,35 @@ public sealed class SheetGrid : Control
     // ------------------------------------------------------------ Layout
     private void ComputeColumns(double width)
     {
-        _vis = Columns.Where(c => c.Visible).ToList();
+        _vis = Columns.Where(Shown).ToList();
         _colX = new double[_vis.Count]; _colW = new double[_vis.Count];
         double x = HasGutter ? Gutter : 0, total = x;
         foreach (var c in _vis) total += c.Width;
-        double extra = Math.Max(0, width - total - (_vbarVisible ? 12 : 0));
+        double avail = width - (_vbarVisible ? 12 : 0);
+        double extra = Math.Max(0, avail - total);
         double stretchSum = _vis.Sum(c => c.Stretch);
+        // ShrinkToFit: zuerst dehnbare Spalten (Bemerkung o. ä.) bis 70 px, dann übrige breite Spalten proportional; schmale (≤ 60 px) bleiben.
+        var target = _vis.Select(c => c.Width).ToArray();
+        if (ShrinkToFit && width > 0 && total > avail)
+        {
+            double over = total - avail;
+            for (int i = 0; i < _vis.Count && over > 0; i++)
+                if (_vis[i].Stretch > 0 && target[i] > 70) { var d = Math.Min(over, target[i] - 70); target[i] -= d; over -= d; }
+            if (over > 0)
+            {
+                double flex = 0;
+                for (int i = 0; i < _vis.Count; i++) if (target[i] > 60 && _vis[i].Stretch == 0) flex += target[i];
+                if (flex > 0)
+                {
+                    double f = Math.Max(0.6, (flex - over) / flex);
+                    for (int i = 0; i < _vis.Count; i++) if (target[i] > 60 && _vis[i].Stretch == 0) target[i] = Math.Max(64, target[i] * f);
+                }
+            }
+        }
         for (int i = 0; i < _vis.Count; i++)
         {
-            var w = _vis[i].Width + (stretchSum > 0 ? extra * _vis[i].Stretch / stretchSum : 0);
+            var baseW = target[i];
+            var w = baseW + (stretchSum > 0 ? extra * _vis[i].Stretch / stretchSum : 0);
             _colX[i] = x; _colW[i] = w; x += w;
         }
         _contentW = x;
@@ -314,6 +340,13 @@ public sealed class SheetGrid : Control
     }
 
     private bool _vbarVisible;
+
+    /// <summary>Stellt sicher, dass Zeilen-/Spaltengeometrie zum aktuellen Datenstand passt (Render vor Measure).</summary>
+    private void SyncLayout()
+    {
+        if (_colW.Length != Columns.Count(Shown)) ComputeColumns(Math.Max(0, Bounds.Width));
+        if (_rowH.Length != RowCount) ComputeRows();
+    }
 
     private void ComputeRows()
     {
@@ -334,7 +367,7 @@ public sealed class SheetGrid : Control
                         if (!_vis[c].Wrap) continue;
                         var t = CellText(row, _vis[c]);
                         if (string.IsNullOrEmpty(t)) continue;
-                        var ft = Ft(t, _vis[c].Bold, BText, Math.Max(10, _colW[c] - 12), true);
+                        var ft = Ft(t, _vis[c].Bold, BText, Math.Max(10, _colW[c] - 13 - (_vis[c].Icon?.Invoke(row) != null ? 22 : 0)), true);
                         h = Math.Max(h, ft.Height + 10);
                     }
             }
@@ -346,7 +379,7 @@ public sealed class SheetGrid : Control
 
     protected override Size MeasureOverride(Size available)
     {
-        var w = double.IsInfinity(available.Width) ? Columns.Where(c => c.Visible).Sum(c => c.Width) + (HasGutter ? Gutter : 0) : available.Width;
+        var w = double.IsInfinity(available.Width) ? Columns.Where(Shown).Sum(c => c.Width) + (HasGutter ? Gutter : 0) : available.Width;
         _vbarVisible = false;
         ComputeColumns(w);
         ComputeRows();
@@ -429,6 +462,7 @@ public sealed class SheetGrid : Control
 
     public override void Render(DrawingContext ctx)
     {
+        SyncLayout();
         var b = Bounds;
         ctx.FillRectangle(Brushes.White, new Rect(0, 0, b.Width, b.Height));
         double viewBottom = b.Height - (_hbar.IsVisible ? 12 : 0);
@@ -442,7 +476,8 @@ public sealed class SheetGrid : Control
                     ctx.FillRectangle(new SolidColorBrush(tint), new Rect(_colX[c] - _scrollX, HH, _colW[c], Math.Min(_contentH, viewBottom - HH)));
 
             int first = Math.Max(0, LowerBound(_scrollY));
-            for (int r = first; r < RowCount; r++)
+            int rc = Math.Min(RowCount, _rowH.Length);
+            for (int r = first; r < rc; r++)
             {
                 double y = HH + _rowY[r] - _scrollY;
                 if (y > viewBottom) break;
@@ -461,7 +496,7 @@ public sealed class SheetGrid : Control
 
     private int LowerBound(double y)
     {
-        int lo = 0, hi = RowCount - 1, ans = 0;
+        int lo = 0, hi = Math.Min(RowCount, _rowH.Length) - 1, ans = 0;
         while (lo <= hi)
         {
             int mid = (lo + hi) / 2;
@@ -486,15 +521,16 @@ public sealed class SheetGrid : Control
                 {
                     var t1 = Ft(label, true, BText, maxW, false, false, FontSize + 0.5);
                     var t2 = Ft(col.HeaderSub, true, BText, maxW, false, false, FontSize + 0.5);
-                    double tx1 = Align(col.Align, x, _colW[c], t1.Width), tx2 = Align(col.Align, x, _colW[c], t2.Width);
+                    var ha = col.HeaderAlign ?? col.Align;
+                    double tx1 = Align(ha, x, _colW[c], t1.Width), tx2 = Align(ha, x, _colW[c], t2.Width);
                     var tot = t1.Height + t2.Height;
                     ctx.DrawText(t1, new Point(tx1, (HH - tot) / 2));
                     ctx.DrawText(t2, new Point(tx2, (HH - tot) / 2 + t1.Height));
                 }
                 else
                 {
-                    var t = Ft(label, true, BText, maxW, true);
-                    ctx.DrawText(t, new Point(Align(col.Align, x, _colW[c], t.Width), Math.Max(2, (HH - t.Height) / 2)));
+                    var t = Ft(label, true, BText, maxW, false);
+                    ctx.DrawText(t, new Point(Align(col.HeaderAlign ?? col.Align, x, _colW[c], t.Width), Math.Max(2, (HH - t.Height) / 2)));
                 }
                 ctx.DrawLine(PLine, new Point(x + _colW[c] - 0.5, 5), new Point(x + _colW[c] - 0.5, HH - 5));
             }
@@ -623,7 +659,8 @@ public sealed class SheetGrid : Control
         if (col.Icon?.Invoke(row) is { } ip)
         {
             var ic = col.IconColor?.Invoke(row) ?? Look.Blue;
-            using (ctx.PushTransform(Matrix.CreateScale(0.67, 0.67) * Matrix.CreateTranslation(tx, y + (Math.Min(h, RowHeight + 6) - 16) / 2)))
+            double ix = string.IsNullOrEmpty(text) && col.Align == TextAlignment.Center ? x + (w - 16) / 2 : tx;
+            using (ctx.PushTransform(Matrix.CreateScale(0.67, 0.67) * Matrix.CreateTranslation(ix, y + (h - 16) / 2)))
                 ctx.DrawGeometry(new SolidColorBrush(ic), null, G(ip));
             tx += 22;
         }
@@ -642,7 +679,7 @@ public sealed class SheetGrid : Control
         IBrush brush = pending ? BPending : muted || col.Muted ? BMuted : col.Foreground?.Invoke(row) is { } fc ? new SolidColorBrush(fc) : BText;
         var maxW = Math.Max(8, x + w - tx - 6);
         var f = Ft(text, col.Bold, brush, maxW, col.Wrap, pending);
-        double ty = col.Wrap ? y + 5 : y + (h - f.Height) / 2;
+        double ty = col.Wrap ? y + Math.Max(5, (h - f.Height) / 2) : y + (h - f.Height) / 2;
         double ax = col.Align == TextAlignment.Left ? tx : Align(col.Align, x, w, f.Width);
         ctx.DrawText(f, new Point(ax, ty));
         if (muted && RowMuted != null && col.Key is "patient" or "label")
@@ -686,9 +723,11 @@ public sealed class SheetGrid : Control
             if (x >= _colX[i] && x < _colX[i] + _colW[i]) c = i;
         }
         if (ShowHeader && p.Y < HH) return (-1, c, true, rc, false);
+        SyncLayout();
         double y = p.Y - HH + _scrollY;
         int r = -1;
         if (y >= 0 && y < _contentH) r = LowerBound(y);
+        if (r >= _rowH.Length) r = -1;
         if (r >= 0 && r < RowCount && !(y >= _rowY[r] && y < _rowY[r] + _rowH[r])) r = -1;
         bool gutter = HasGutter && x < Gutter;
         if (gutter && c < 0) c = 0;

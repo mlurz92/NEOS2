@@ -144,6 +144,7 @@ public sealed class OverviewModule : ModuleView, IDateNavigable
             var label = cols.First(c => c.Key == "label");
             label.Header = PlanUi.IsInterventional(wa) ? "Intervention" : "Untersuchung";
             var grid = Planning.CreateGrid($"ov.wa.{wa.Id}", cols, () => DateUtil.Iso(_f.Date), () => waId, Reload, true);
+            grid.ShrinkToFit = true;
             grid.EmptyText = "Keine Termine";
             grid.RowAccent = null;
             var newBtn = Look.Btn("Neuer Eintrag", Icons.Plus, "header", () => grid.FocusNewRow("time"));
@@ -180,6 +181,14 @@ public sealed class OverviewModule : ModuleView, IDateNavigable
             Grid.SetColumnSpan(card, _columns == 2 && i == cards.Count - 1 && c == 0 ? 2 : 1);
             card.VerticalAlignment = VerticalAlignment.Stretch;
             _cards.Children.Add(card);
+            // Halbbreite Karten wie in der Vorlage ohne Bemerkungsspalte
+            var g = _areaGrids.Values.FirstOrDefault(v => v.card == card).grid ?? (card == _unassignedCard ? _unassigned : null);
+            if (g != null)
+            {
+                bool narrow = _columns == 2 && Grid.GetColumnSpan(card) == 1;
+                if (narrow) g.AutoHidden.Add("notes"); else g.AutoHidden.Remove("notes");
+                g.Refresh();
+            }
         }
     }
 
