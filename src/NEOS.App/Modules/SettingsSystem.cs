@@ -610,7 +610,7 @@ public sealed partial class SettingsModule
     Control BuildRelease()
     {
         var ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "?";
-        var built = File.GetLastWriteTime(typeof(MainWindow).Assembly.Location is { Length: > 0 } loc ? loc : Path.Combine(AppConfig.BaseDirectory, "NEOS.dll"));
+        var built = File.GetLastWriteTime(Environment.ProcessPath ?? Path.Combine(AppConfig.BaseDirectory, "NEOS.exe"));
         return Scroll(
             Group("Version", Icons.InformationOutline, KeyValue(
                 ("NEOS", ver), ("Build", built.ToString("dd.MM.yyyy HH:mm")), ("Datenbankschema", Schema.CurrentVersion.ToString()), ("Peer-Protokoll", PeerNode.ProtocolVersion.ToString()),
