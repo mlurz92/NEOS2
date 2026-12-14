@@ -1,7 +1,5 @@
 using NEOS.App.Shell;
 namespace NEOS.App.Modules;
-public sealed class DutiesModule : ModuleView { public override string Key => "duties"; public override string Title => "Dienstplanung"; protected override void Build() { } public override Task Reload() => Task.CompletedTask;
-}
 public sealed class TasksModule : ModuleView { public override string Key => "tasks"; public override string Title => "Aufgaben"; protected override void Build() { } public override Task Reload() => Task.CompletedTask;
 }
 public sealed class AnalysisModule : ModuleView { public override string Key => "analysis"; public override string Title => "Auswertungen"; protected override void Build() { } public override Task Reload() => Task.CompletedTask;

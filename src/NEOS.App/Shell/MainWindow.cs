@@ -101,7 +101,8 @@ public sealed class MainWindow : Window
         brain.RenderTransform = new RotateTransform(90);
         var brainWrap = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
         Grid.SetColumn(brainWrap, 2);
-        var brainImg = new Image { Source = Asset("brain_top.png"), Width = 150, Opacity = 0.38 };
+        var brainImg = new Image { Source = Asset("brain_top.png"), Width = 150, Opacity = 0.95 };
+        RenderOptions.SetBitmapInterpolationMode(brainImg, BitmapInterpolationMode.HighQuality);
         brainWrap.Children.Add(brainImg);
         brainWrap.SizeChanged += (_, e) => { Canvas.SetLeft(brainImg, Math.Max(0, e.NewSize.Width * 0.30)); Canvas.SetTop(brainImg, -14); };
         g.Children.Add(brainWrap);
@@ -249,7 +250,7 @@ public sealed class MainWindow : Window
         var navHost = new Panel { Children = { _navIndicator, _nav } };
         _nav.LayoutUpdated += (_, _) => UpdateNavIndicator(false);
         g.Children.Add(navHost);
-        var brain = new Image { Source = Asset("brain_glow.png"), Width = 178, Opacity = 0.9, Margin = new Thickness(8, 0, 8, 18), VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+        var brain = new Image { Source = Asset("brain_glow.png"), Width = 178, Opacity = 1, Margin = new Thickness(8, 0, 8, 18), VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
         RenderOptions.SetBitmapInterpolationMode(brain, BitmapInterpolationMode.HighQuality);
         Grid.SetRow(brain, 2);
         g.Children.Add(brain);
