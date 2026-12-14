@@ -20,12 +20,16 @@ jobs:
         run: |
           $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           "version=$v" >> $env:GITHUB_OUTPUT
+          git fetch --tags --quiet
+          if (git tag --list "v$v") { "exists=true" >> $env:GITHUB_OUTPUT; Write-Host "Release v$v existiert bereits - kein erneuter Build (Version in Directory.Build.props erhoehen)." } else { "exists=false" >> $env:GITHUB_OUTPUT }
       - name: Test
+        if: steps.v.outputs.exists == 'false'
         shell: pwsh
-        env:
-          NEOS_TEST_PASSWORD: CI-Test-Lokal-1
-        run: dotnet test tests/NEOS.Tests -c Release
+        run: |
+          $env:NEOS_TEST_PASSWORD = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(18))
+          dotnet test tests/NEOS.Tests -c Release
       - name: Publish
+        if: steps.v.outputs.exists == 'false'
         shell: pwsh
         run: |
           $v = "${{ steps.v.outputs.version }}"
@@ -38,6 +42,7 @@ jobs:
           Move-Item dist/setup/NEOS-Setup.exe "dist/NEOS-Setup-${v}.exe"
           Get-ChildItem dist/*.exe, dist/*.zip | Where-Object Name -ne payload.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt
       - name: Release
+        if: steps.v.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.version }}
