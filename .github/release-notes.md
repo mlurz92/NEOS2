@@ -1,12 +1,12 @@
-**NEOS 1.0.0** – Neuroradiologisches Organisations- und Ressourcen-System (Windows 10/11, 64 Bit)
+**NEOS 1.0.1** – Neuroradiologisches Organisations- und Ressourcen-System (Windows 10/11, 64 Bit)
 
 > **Testbetrieb:** Bis zur Sicherheitsprüfung und schriftlichen Freigabe durch die Klinik-IT sowie zur fachlichen Abnahme ausschließlich fiktive Patientendaten verwenden.
 
 ### Downloads
 | Datei | Beschreibung |
 |---|---|
-| `NEOS-Setup-1.0.0.exe` | Installer: Benutzerinstallation ohne Administratorrechte, Desktop- und Startmenü-Verknüpfung, Update mit Datenerhalt, Deinstallation. Unbeaufsichtigt: `/S [/D=Ziel] [/nodesktop]` |
-| `NEOS_Portable_1.0.0_win-x64.zip` | Portable Version: entpacken, `NEOS.exe` starten |
+| `NEOS-Setup-1.0.1.exe` | Installer: Benutzerinstallation ohne Administratorrechte, Desktop- und Startmenü-Verknüpfung, Update mit Datenerhalt, Deinstallation. Unbeaufsichtigt: `/S [/D=Ziel] [/nodesktop]` |
+| `NEOS_Portable_1.0.1_win-x64.zip` | Portable Version: entpacken, `NEOS.exe` starten |
 | `SHA256SUMS.txt` | Prüfsummen |
 
 Keine .NET-Installation erforderlich (self-contained). Kein Server, kein Hintergrunddienst, kein Internet, keine Telemetrie.

@@ -1,7 +1,7 @@
 # NEOS – Betriebs-, Installations- und IT-Hinweise
 
 **NEOS – Neuroradiologisches Organisations- und Ressourcen-System**
-Klinik für Neuroradiologie · Klinikum St. Georg Leipzig · Version 1.0.0
+Klinik für Neuroradiologie · Klinikum St. Georg Leipzig · Version 1.0.1
 
 > **TESTBETRIEB.** Bis zur erfolgreichen Sicherheitsprüfung und schriftlichen Freigabe durch die zuständige Klinik-IT sowie zur fachlichen Abnahme dürfen **ausschließlich fiktive Patientendaten** verwendet werden. Ein Produktivbetrieb ohne diese Freigabe ist nicht zulässig. Test- und Produktivdatenbestände sind vollständig getrennt zu halten (eigener Programm-/Datenordner, eigenes Peer-Netz).
 
