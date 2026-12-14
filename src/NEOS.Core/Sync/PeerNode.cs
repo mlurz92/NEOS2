@@ -355,6 +355,30 @@ public sealed class PeerNode : IDisposable
         return new Conn { Tcp = tcp, Ssl = ssl, Ct = cts.Token };
     }
 
+    /// <summary>
+    /// Prüft einen eingetragenen Client: Erreichbarkeit, Authentizität (Fingerabdruck), gegenseitige Eintragung (die Gegenstelle
+    /// antwortet nur, wenn dieser Client dort eingetragen und freigegeben ist), Netzkennung sowie Programm-/Schemaversion.
+    /// </summary>
+    public async Task<string> Test(PeerInfo p)
+    {
+        string? net;
+        using (var c = _ctx.Db.Open()) net = NetworkId(c);
+        try
+        {
+            using var conn = await Connect(p.Host, p.Port, p.Fingerprint, _cts.Token);
+            var hello = await conn.Call(new PeerMsg { M = "hello", Network = net, Node = ReplState.Node, Name = Name, Version = ProtocolVersion, Schema = Schema.CurrentVersion, AppVersion = AppVersion });
+            if (hello.Error != null) return "Abgewiesen: " + hello.Error;
+            if (hello.Network != net) return "Gegenstelle gehört zu einem anderen NEOS-Netz.";
+            if (hello.Version != ProtocolVersion || hello.Schema != Schema.CurrentVersion) return $"Erreichbar, aber inkompatible Version (NEOS {hello.AppVersion}, Schema {hello.Schema}).";
+            return $"OK – erreichbar, Gerät authentifiziert, gegenseitig eingetragen, gleiches Netz, NEOS {hello.AppVersion} (Schema {hello.Schema}).";
+        }
+        catch (AuthenticationException) { return "Authentifizierung fehlgeschlagen: Fingerabdruck stimmt nicht oder dieser Client ist dort nicht eingetragen."; }
+        catch (IOException) { return "Verbindung abgebrochen: dieser Client ist bei der Gegenstelle vermutlich nicht eingetragen oder gesperrt."; }
+        catch (OperationCanceledException) { return "Zeitüberschreitung – Client nicht erreichbar (NEOS geschlossen, Firewall oder falsche Adresse)."; }
+        catch (SocketException ex) { return $"Nicht erreichbar ({ex.SocketErrorCode}) – NEOS dort geöffnet? Firewall-Freigabe für Port {p.Port}?"; }
+        catch (Exception ex) { return "Fehler: " + ex.Message; }
+    }
+
     /// <summary>Fingerabdruck einer Gegenstelle ermitteln (zur Kontrolle beim Eintragen – Abgleich mit Anzeige am anderen Client!).</summary>
     public static async Task<string> Probe(string host, int port)
     {

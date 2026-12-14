@@ -629,6 +629,18 @@ public sealed class MainWindow : Window
         ShowLogin("Die Sitzung ist abgelaufen oder der Server wurde neu gestartet. Bitte erneut anmelden.", false, AppState.Session.Username);
     }
 
+    /// <summary>Datenbestand neu öffnen (nach Beitritt, Wiederherstellung oder Änderung der Peer-Einstellungen).</summary>
+    public async Task Reopen()
+    {
+        AppState.StopPolling();
+        _clock?.Stop();
+        await Task.Run(() => { try { AppState.Svc.Logout(); } catch { } AppState.StopPeer(); });
+        AppState.Session = null!;
+        UndoManager.Clear();
+        _modules.Clear(); _current = null; _content.Children.Clear(); _activeNav = null; _navIndicator.Opacity = 0; _indY = double.NaN;
+        await StartUp();
+    }
+
     public async Task Logout()
     {
         AppState.StopPolling();

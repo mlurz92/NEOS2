@@ -194,6 +194,14 @@ public static class Prefs
     }
 
     public static string? Get(string key) => _d.TryGetValue(key, out var v) ? v : null;
+    public static IReadOnlyList<string> Keys => _d.Keys.ToList();
+    public static int RemovePrefix(string prefix)
+    {
+        var keys = _d.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        foreach (var k in keys) _d.Remove(k);
+        if (keys.Count > 0) Set("__touch", null);
+        return keys.Count;
+    }
     public static void Set(string key, string? value)
     {
         if (value is null) _d.Remove(key); else _d[key] = value;
