@@ -1,0 +1,230 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#2F6FC0" />
+    <Color x:Key="SystemAccentColor">#2F6FC0</Color>
+    <Color x:Key="SystemAccentColorDark1">#1F5FA8</Color>
+    <Color x:Key="SystemAccentColorLight1">#5E97D8</Color>
+    <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
+    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+    <Thickness x:Key="TextControlThemePadding">8,5,8,5</Thickness>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="fonts:Inter#Inter, $Default" />
+    <Setter Property="Foreground" Value="#1B2B44" />
+  </Style>
+  <Style Selector="TextBlock">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- NEOS-Schaltflächen -->
+  <Style Selector="Button.neos">
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="#C9D6E6" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.neos:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#EEF4FC" />
+    <Setter Property="BorderBrush" Value="#9DB8DB" />
+  </Style>
+  <Style Selector="Button.neos:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#DCE9F8" />
+  </Style>
+  <Style Selector="Button.neos.primary">
+    <Setter Property="Background" Value="#1F5FA8" />
+    <Setter Property="BorderBrush" Value="#1A529A" />
+  </Style>
+  <Style Selector="Button.neos.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2A6EBD" />
+    <Setter Property="BorderBrush" Value="#1A529A" />
+  </Style>
+  <Style Selector="Button.neos.primary:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#174F96" />
+  </Style>
+  <Style Selector="Button.neos.danger">
+    <Setter Property="Background" Value="#C62828" />
+    <Setter Property="BorderBrush" Value="#A61F1F" />
+  </Style>
+  <Style Selector="Button.neos.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D63A3A" />
+  </Style>
+  <Style Selector="Button.neos.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.neos.header">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="White" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="10,3" />
+  </Style>
+  <Style Selector="Button.neos.icon">
+    <Setter Property="Padding" Value="6" />
+    <Setter Property="MinWidth" Value="32" />
+  </Style>
+  <Style Selector="Button.neos.onblue">
+    <Setter Property="Background" Value="#22FFFFFF" />
+    <Setter Property="BorderBrush" Value="#66FFFFFF" />
+    <Setter Property="MinHeight" Value="28" />
+  </Style>
+  <Style Selector="Button.neos.onblue:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#44FFFFFF" />
+    <Setter Property="BorderBrush" Value="White" />
+  </Style>
+  <Style Selector="Button.neos:disabled /template/ ContentPresenter">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- Segmentierte Auswahl -->
+  <Style Selector="Button.segment">
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="16,6" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#1B2B44" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.segment:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#EEF4FC" />
+  </Style>
+  <Style Selector="Button.segment.selected">
+    <Setter Property="Background" Value="#1F5FA8" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.segment.selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2A6EBD" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <!-- Navigation -->
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="Margin" Value="8,1" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1D467F" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.nav.active">
+    <Setter Property="Background" Value="#2C67B5" />
+  </Style>
+  <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3473C2" />
+  </Style>
+
+  <!-- Eingabefelder -->
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="BorderBrush" Value="#C9D6E6" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="#2F6FC0" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+  <Style Selector="TextBox.cell">
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="5,2" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="White" />
+  </Style>
+  <Style Selector="TextBox.cell /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="White" />
+  </Style>
+  <Style Selector="TextBox.cell:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="White" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="BorderBrush" Value="#C9D6E6" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MaxWidth" Value="460" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ScrollViewer">
+    <Setter Property="AllowAutoHide" Value="True" />
+  </Style>
+
+  <!-- Liste in Popup der Tabellenzellen -->
+  <Style Selector="ListBox.cellpopup ListBoxItem">
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="ListBox.cellpopup ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D6E7FB" />
+  </Style>
+
+  <!-- Tabs der Unternavigation (Auswertungen, Einstellungen) -->
+  <Style Selector="Button.tab">
+    <Setter Property="Background" Value="#F4F7FB" />
+    <Setter Property="BorderBrush" Value="#D5DFEB" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="18,7" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.tab:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#E8F0FA" />
+  </Style>
+  <Style Selector="Button.tab.selected">
+    <Setter Property="Background" Value="#1F5FA8" />
+    <Setter Property="BorderBrush" Value="#1F5FA8" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.tab.selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2A6EBD" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.side">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.side:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#EAF1FA" />
+  </Style>
+  <Style Selector="Button.side.selected">
+    <Setter Property="Background" Value="#DCEAFA" />
+  </Style>
+  <Style Selector="Button.side.selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D2E4F8" />
+  </Style>
+</Styles>

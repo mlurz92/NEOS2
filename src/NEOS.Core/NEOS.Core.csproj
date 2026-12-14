@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NEOS.Tests" />
+    <InternalsVisibleTo Include="NEOS" />
   </ItemGroup>
 </Project>

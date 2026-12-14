@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>NEOS.Server</AssemblyName>
+    <RootNamespace>NEOS.Server</RootNamespace>
+    <ApplicationIcon>..\NEOS.App\Assets\neos.ico</ApplicationIcon>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NEOS.Core\NEOS.Core.csproj" />
+  </ItemGroup>
+</Project>
