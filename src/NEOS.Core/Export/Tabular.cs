@@ -13,6 +13,10 @@ public sealed class Sheet
     public List<List<string?>> Rows { get; set; } = new();
     /// <summary>Optionale Hintergrundfarben je Zelle (#RRGGBB) bzw. Zeilenbeschriftungsfarben.</summary>
     public Func<int, int, string?>? CellColor { get; set; }
+    /// <summary>Optionale Schriftfarben je Zelle (#RRGGBB).</summary>
+    public Func<int, int, string?>? CellTextColor { get; set; }
+    /// <summary>Optionale Untertitelzeile (z. B. Filter, Zeitraum) für Druck/PDF.</summary>
+    public string? Subtitle { get; set; }
     public List<double>? ColumnWidths { get; set; }
     public bool Landscape { get; set; } = true;
     public bool WrapText { get; set; }
@@ -78,6 +82,7 @@ public static class Tabular
                     cell.Style.Alignment.WrapText = s.WrapText || (v?.Contains('\n') ?? false);
                     cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
                     if (s.CellColor?.Invoke(i, c) is { } col) cell.Style.Fill.BackgroundColor = XLColor.FromHtml(col);
+                    if (s.CellTextColor?.Invoke(i, c) is { } tcol) cell.Style.Font.FontColor = XLColor.FromHtml(tcol);
                     cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
                     cell.Style.Border.OutsideBorderColor = XLColor.FromHtml("#D5DEE9");
                 }
