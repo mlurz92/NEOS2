@@ -29,6 +29,10 @@ public sealed class PeerInfo
     public long Received { get; set; }
     public string? AddedAt { get; set; }
     public string? AddedBy { get; set; }
+    /// <summary>Höchste eigene Änderungsnummer, deren dauerhafte Übernahme dieser Client bestätigt hat (ACK).</summary>
+    public long Acked { get; set; }
+    public string? PeerVersion { get; set; }
+    public string? DisabledAt { get; set; }
 }
 
 public sealed class SyncStatus
@@ -45,6 +49,14 @@ public sealed class SyncStatus
     public int Pending { get; set; }
     public int OpenConflicts { get; set; }
     public string? LastSync { get; set; }
+    public bool Syncing { get; set; }
+    /// <summary>Eigene Änderungen (Journal-Nr.), lokal dauerhaft gespeichert.</summary>
+    public long LocalSeq { get; set; }
+    /// <summary>Eigene Änderungen, die noch von keinem anderen Client bestätigt sind (nur lokal vorhanden).</summary>
+    public long UnconfirmedAnywhere { get; set; }
+    /// <summary>Eigene Änderungen, die noch nicht von allen eingetragenen Clients bestätigt sind.</summary>
+    public long UnconfirmedAll { get; set; }
+    public int Reachable { get; set; }
     public List<PeerInfo> Peers { get; set; } = new();
 }
 
@@ -56,6 +68,8 @@ internal sealed class PeerMsg
     public string? Name { get; set; }
     public int Version { get; set; } = 1;
     public Dictionary<long, long>? Vector { get; set; }
+    public int Schema { get; set; }
+    public string? AppVersion { get; set; }
     public List<ReplEntry>? Entries { get; set; }
     public bool More { get; set; }
     public string? Error { get; set; }
@@ -89,6 +103,10 @@ public sealed class PeerNode : IDisposable
     public event Action<IReadOnlyCollection<string>>? Applied;
 
     public static PeerNode? Current { get; private set; }
+    public static string AppVersion { get; set; } = typeof(PeerNode).Assembly.GetName().Version?.ToString(3) ?? "?";
+    public bool Syncing { get; private set; }
+    /// <summary>Statusänderung (Abgleich begonnen/beendet, Fehler).</summary>
+    public event Action? StatusChanged;
 
     public PeerNode(ServiceContext ctx, int port, string name, Action<string> log)
     {
@@ -147,6 +165,18 @@ public sealed class PeerNode : IDisposable
 
     public SyncStatus Status()
     {
+        var st = StatusCore();
+        using (var c = _ctx.Db.Open()) st.LocalSeq = c.ExecuteScalar<long?>("SELECT max(oseq) FROM repl_log WHERE origin=@n", new { n = ReplState.Node }) ?? 0;
+        var en = st.Peers.Where(p => p.Enabled).ToList();
+        st.UnconfirmedAnywhere = en.Count == 0 ? st.LocalSeq : Math.Max(0, st.LocalSeq - en.Max(p => p.Acked));
+        st.UnconfirmedAll = en.Count == 0 ? st.LocalSeq : Math.Max(0, st.LocalSeq - en.Min(p => p.Acked));
+        var limit = DateTime.Now.AddSeconds(-60).ToString("yyyy-MM-dd HH:mm:ss");
+        st.Reachable = en.Count(p => p.LastOk != null && string.CompareOrdinal(p.LastOk, limit) >= 0 && p.LastError == null);
+        return st;
+    }
+
+    private SyncStatus StatusCore()
+    {
         using var c = _ctx.Db.Open();
         return new SyncStatus
         {
@@ -154,8 +184,9 @@ public sealed class PeerNode : IDisposable
             Listening = Listening, ListenError = ListenError, LastSync = LastSync,
             LogEntries = c.ExecuteScalar<long>("SELECT count(*) FROM repl_log"),
             Pending = c.ExecuteScalar<int>("SELECT count(*) FROM repl_pending"),
-            OpenConflicts = c.ExecuteScalar<int>("SELECT count(*) FROM repl_conflicts WHERE resolved=0"),
+            OpenConflicts = c.ExecuteScalar<int>("SELECT count(*) FROM sync_conflicts WHERE resolved=0"),
             Peers = Peers(c),
+            Syncing = Syncing,
         };
     }
 
@@ -215,6 +246,7 @@ public sealed class PeerNode : IDisposable
             using (var c = _ctx.Db.Open()) { peers = Peers(c).Where(p => p.Enabled).ToList(); net = NetworkId(c); }
             if (net == null || peers.Count == 0) return "Kein NEOS-Netz eingerichtet bzw. keine Clients eingetragen.";
             var msgs = new List<string>();
+            Syncing = true; StatusChanged?.Invoke();
             _ctx.Gate.EnterWriteLock();
             try { using var c = _ctx.Db.Open(); if (c.ExecuteScalar<long>("SELECT count(*) FROM repl_pending") > 0) { var r = ReplEngine.RetryPending(c); if (r.Tables.Count > 0) Applied?.Invoke(r.Tables); } }
             finally { _ctx.Gate.ExitWriteLock(); }
@@ -227,7 +259,7 @@ public sealed class PeerNode : IDisposable
             LastSync = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss");
             return string.Join("\n", msgs);
         }
-        finally { _syncGate.Release(); }
+        finally { Syncing = false; _syncGate.Release(); StatusChanged?.Invoke(); }
     }
 
     private async Task<string> SyncWith(PeerInfo p, string net)
@@ -236,9 +268,12 @@ public sealed class PeerNode : IDisposable
         try
         {
             using var conn = await Connect(p.Host, p.Port, p.Fingerprint, _cts.Token);
-            var hello = await conn.Call(new PeerMsg { M = "hello", Network = net, Node = ReplState.Node, Name = Name, Version = ProtocolVersion });
+            var hello = await conn.Call(new PeerMsg { M = "hello", Network = net, Node = ReplState.Node, Name = Name, Version = ProtocolVersion, Schema = Schema.CurrentVersion, AppVersion = AppVersion });
             if (hello.Error != null) throw new InvalidOperationException(hello.Error);
             if (hello.Network != net) throw new InvalidOperationException("Gegenstelle gehört zu einem anderen NEOS-Netz.");
+            if (hello.Version != ProtocolVersion || hello.Schema != Schema.CurrentVersion)
+                throw new InvalidOperationException($"Inkompatible Programmversion (Gegenstelle {hello.AppVersion ?? "?"}, Datenbankschema {hello.Schema}, hier {Schema.CurrentVersion}) – kein Abgleich bis zur Aktualisierung aller Clients.");
+            var acked = hello.Vector != null && hello.Vector.TryGetValue(ReplState.Node, out var ak) ? ak : 0;
             int total = 0; var tables = new HashSet<string>();
             for (int round = 0; round < 1000; round++)
             {
@@ -261,8 +296,8 @@ public sealed class PeerNode : IDisposable
             // Gegenstelle anstoßen, damit sie ihrerseits unsere Änderungen holt
             await conn.Call(new PeerMsg { M = "kick", Network = net, Node = ReplState.Node });
             using (var c = _ctx.Db.Open())
-                c.Execute("UPDATE repl_peers SET last_ok=@t, last_attempt=@t, last_error=NULL, node=COALESCE(@node,node), received=received+@n WHERE id=@id",
-                    new { t = started, node = hello.Node == 0 ? (long?)null : hello.Node, n = total, id = p.Id });
+                c.Execute("UPDATE repl_peers SET last_ok=@t, last_attempt=@t, last_error=NULL, node=COALESCE(@node,node), received=received+@n, acked=max(acked,@acked), peer_version=@v WHERE id=@id",
+                    new { t = started, node = hello.Node == 0 ? (long?)null : hello.Node, n = total, id = p.Id, acked, v = hello.AppVersion });
             _backoff.TryRemove(p.Id, out _);
             if (tables.Count > 0) Applied?.Invoke(tables);
             return total > 0 ? $"{total} Änderung(en) übernommen" : "aktuell";
@@ -380,7 +415,9 @@ public sealed class PeerNode : IDisposable
                 switch (req.M)
                 {
                     case "hello":
-                        await Send(ssl, new PeerMsg { M = "hello", Network = net, Node = ReplState.Node, Name = Name, Version = ProtocolVersion }, cts.Token);
+                        Dictionary<long, long> myVec; using (var c = _ctx.Db.Open()) myVec = ReplEngine.Vector(c);
+                        await Send(ssl, new PeerMsg { M = "hello", Network = net, Node = ReplState.Node, Name = Name, Version = ProtocolVersion, Schema = Schema.CurrentVersion, AppVersion = AppVersion, Vector = myVec }, cts.Token);
+                        if (req.Version != ProtocolVersion || req.Schema != Schema.CurrentVersion) return;
                         break;
                     case "pull":
                         (List<ReplEntry> list, bool more) r;
@@ -465,7 +502,6 @@ public sealed class PeerNode : IDisposable
                 new { n = head.Name ?? host, h = host, p = port, fp = NormalizeFp(fingerprint), node = head.Node });
             c.Execute("DELETE FROM meta WHERE key='repl_node'"); // neue Knotennummer beim Start
             c.Execute("DELETE FROM repl_pending");
-            c.Execute("DELETE FROM repl_conflicts");
         }
         return target;
     }

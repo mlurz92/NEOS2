@@ -418,6 +418,7 @@ public class TaskItem
     public bool Archived { get; set; }
     public string? AssigneeIds { get; set; }
     public string? CreatedBy { get; set; }
+    public long? SeriesId { get; set; }
 }
 
 public class SavedQuery

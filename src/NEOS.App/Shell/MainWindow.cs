@@ -11,6 +11,7 @@ using NEOS.App.Modules;
 using NEOS.App.UI;
 using NEOS.Core.Models;
 using NEOS.Core.Net;
+using NEOS.Core.Sync;
 using NEOS.Core.Util;
 
 namespace NEOS.App.Shell;
@@ -84,6 +85,8 @@ public sealed class MainWindow : Window
         AppState.MasterDataChanged += () => { UpdateHeader(); foreach (var m in _modules.Values) m.OnMasterDataChanged(); };
         AppState.ConnectionChanged += UpdateStatus;
         AppState.SaveStateChanged += UpdateStatus;
+        AppState.PeerStatusChanged += UpdateStatus;
+        new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => { if (AppState.Peer != null) UpdateStatus(); }).Start();
         Opened += async (_, _) => await StartUp();
         Closing += OnClosing;
     }
@@ -182,7 +185,8 @@ public sealed class MainWindow : Window
     public static string AboutText() =>
         $"NEOS – Neuroradiologisches Organisations- und Ressourcen-System\nVersion {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n" +
         "Klinik für Neuroradiologie · Klinikum St. Georg Leipzig\n\n" +
-        $"Betriebsart: {(AppState.IsRemote ? $"Mehrbenutzerbetrieb – NEOS-Server {AppConfig.Current.ServerHost}:{AppConfig.Current.ServerPort} (TLS, Zertifikat-Pinning)" : $"Einzelplatz/Testbetrieb – Datenbank {Path.Combine(AppConfig.DataDirectory, "neos.db")}")}\n" +
+        $"Betriebsart: {(AppState.Peer != null ? $"Dezentraler Peer-Betrieb – Client „{AppState.Peer.Name}“, Port {AppState.Peer.Port} (TLS 1.2/1.3, gegenseitige Geräteauthentifizierung)" : "Einzelplatz-/Testbetrieb ohne Peer-Netz")}\n" +
+        $"Lokale Datenbank: {Path.Combine(AppConfig.DataDirectory, "neos.db")}\n" +
         $".NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSDescription}\n\n" +
         "Keine Internetverbindung, keine Cloud, keine Telemetrie.\nIcons: Material Design Icons (Apache License 2.0). Schrift: Inter (SIL Open Font License).\n\n" +
         "Hinweis: Bis zur Freigabe durch die Klinik-IT ausschließlich fiktive Patientendaten verwenden.";
@@ -409,11 +413,10 @@ public sealed class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             var cfg = AppConfig.Current;
-            _statusConn.Text = AppState.IsRemote
-                ? $"NEOS-Server {cfg.ServerHost}:{cfg.ServerPort} · TLS-verschlüsselt · {(AppState.Online ? "verbunden" : "GETRENNT")}"
-                : $"Einzelplatzbetrieb · {Path.Combine(AppConfig.DataDirectory, "neos.db")}";
+            _statusConn.Text = PeerStatusText();
+            _statusConn.Foreground = PeerStatusWarn() ? Look.B("#B86E00") : Look.MutedBrush;
             _offlineBanner.IsVisible = !AppState.Online;
-            _offlineText.Text = "Keine Verbindung zum Datenbestand: " + (AppState.OfflineReason ?? "") + " – Eingaben werden erst nach Wiederherstellung der Verbindung gespeichert; nicht gespeicherte Änderungen werden nicht als gespeichert angezeigt.";
+            _offlineText.Text = "Lokale Datenbank nicht verfügbar: " + (AppState.OfflineReason ?? "") + " – Eingaben werden erst nach Wiederherstellung der Verbindung gespeichert; nicht gespeicherte Änderungen werden nicht als gespeichert angezeigt.";
             if (AppState.PendingSaves > 0)
             {
                 _statusSave.Text = "Speichere …"; _saveIcon.Data = Look.Geo(Icons.TimerSand); _saveIcon.Foreground = Look.BlueBrush;
@@ -463,7 +466,6 @@ public sealed class MainWindow : Window
             return;
         }
         // Windows-Anmeldung (nur Einzelplatzbetrieb: über das Netzwerk nicht fälschungssicher)
-        if (!AppState.IsRemote)
         {
             var s = await Task.Run(() => { try { return AppState.Svc.LoginWindows(Environment.UserName); } catch { return null; } });
             if (s != null) { await CompleteLogin(s); return; }
@@ -535,13 +537,13 @@ public sealed class MainWindow : Window
             form.Children.Add(Look.Btn("Abmelden", Icons.Logout, "ghost", async () => { _locked = false; await Logout(); }));
         else
         {
-            var conn = Look.Btn("Verbindung einrichten …", Icons.ServerNetwork, "ghost", async () => await ConnectionDialog());
+            var conn = Look.Btn("Gerät und Peer-Netz …", Icons.ServerNetwork, "ghost", async () => await ConnectionDialog());
             conn.HorizontalAlignment = HorizontalAlignment.Center;
             form.Children.Add(conn);
             var cfg = AppConfig.Current;
             form.Children.Add(new TextBlock
             {
-                Text = cfg.Mode == "server" ? $"Mehrbenutzerbetrieb · Server {cfg.ServerHost}:{cfg.ServerPort}" : "Einzelplatz-/Testbetrieb · lokale Datenbank im Programmordner",
+                Text = AppState.Peer != null ? $"Peer-Betrieb · Client „{AppState.Peer.Name}“ · Port {AppState.Peer.Port}" : "Einzelplatz-/Testbetrieb · vollständige lokale Datenbank im Programmordner",
                 FontSize = 11.5, Foreground = Look.MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
             });
         }
@@ -594,14 +596,9 @@ public sealed class MainWindow : Window
         if (!NavItems.Any(n => n.key == start) || !ModuleAllowed(start, s))
             start = NavItems.Select(n => n.key).FirstOrDefault(k => ModuleAllowed(k, s)) ?? "settings";
         await Navigate(start);
-        var due = await Ui.Load(() => AppState.Svc.GetTasks(false), true);
-        if (due != null)
-        {
-            var today = DateUtil.Iso(DateUtil.Today);
-            var done = AppState.Md.Of(Cat.TaskStatus, true).Where(l => l.Has(LookupFlags.Done)).Select(l => l.Id).ToHashSet();
-            var overdue = due.Count(t => !t.Archived && (t.StatusId is null || !done.Contains(t.StatusId.Value)) && (t.DueDate != null && string.CompareOrdinal(t.DueDate, today) < 0 || t.FollowupDate != null && string.CompareOrdinal(t.FollowupDate, today) <= 0));
-            if (overdue > 0) Toasts.Show($"{overdue} Aufgabe(n) überfällig bzw. zur Wiedervorlage fällig – siehe Modul Aufgaben.", "warn");
-        }
+        await TasksModule.NotifyDue();
+        if (AppState.SnapshotInstalled != null)
+            Toasts.Show("Beitritt abgeschlossen: vollständige Datenkopie übernommen. Die vorherige lokale Datenbank wurde gesichert.", "ok");
     }
 
     private void StartClock()
@@ -661,34 +658,60 @@ public sealed class MainWindow : Window
         }
     }
 
+    /// <summary>Gerätespezifische Einstellungen (lokal in NEOS.config.json): Name und Port dieses Clients. Die Netzverwaltung erfolgt in den Einstellungen.</summary>
     private async Task ConnectionDialog()
     {
         var cfg = AppConfig.Load();
-        var mode = new ComboBox { ItemsSource = new[] { "Einzelplatz-/Testbetrieb (lokale Datenbank im Programmordner)", "Mehrbenutzerbetrieb (NEOS-Server im Kliniknetz)" }, SelectedIndex = cfg.Mode == "server" ? 1 : 0 };
-        var host = new TextBox { Text = cfg.ServerHost ?? "", Watermark = "Servername oder IP-Adresse, z. B. neos-srv01" };
-        var port = new TextBox { Text = cfg.ServerPort.ToString(), Watermark = "Port (Standard 47110)" };
-        var fp = new TextBox { Text = cfg.ServerFingerprint is { } f ? Certificates.Pretty(f) : "", Watermark = "SHA-256-Fingerabdruck des Serverzertifikats (von der Klinik-IT)", TextWrapping = TextWrapping.Wrap };
-        var probe = Look.Btn("Fingerabdruck vom Server abrufen", Icons.ServerNetwork, "secondary");
-        var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Look.MutedBrush, FontSize = 12, Text = "Der Fingerabdruck schützt vor gefälschten Servern. Er wird beim Start des NEOS-Servers angezeigt und sollte mit dem Wert der Klinik-IT verglichen werden." };
-        probe.Click += async (_, _) =>
-        {
-            if (!int.TryParse(port.Text, out var p)) { Toasts.Show("Ungültiger Port.", "warn"); return; }
-            var h = host.Text?.Trim() ?? "";
-            try { var got = await RemoteService.ProbeFingerprint(h, p); fp.Text = Certificates.Pretty(got); Toasts.Show("Fingerabdruck abgerufen – bitte mit dem Wert der Klinik-IT vergleichen!", "warn"); }
-            catch (Exception ex) { Toasts.Show("Server nicht erreichbar: " + ex.Message, "error"); }
-        };
-        var serverPanel = Look.V(8, Look.Labeled("Server", host), Look.Labeled("Port", port), Look.Labeled("Zertifikat-Fingerabdruck (SHA-256)", fp), probe, info);
-        serverPanel.IsVisible = mode.SelectedIndex == 1;
-        mode.SelectionChanged += (_, _) => serverPanel.IsVisible = mode.SelectedIndex == 1;
-        var r = await Dialogs.Show("Verbindung einrichten", Look.V(12, Look.Labeled("Betriebsart", mode), serverPanel), new[] { ("cancel", "Abbrechen", "secondary"), ("ok", "Speichern und neu verbinden", "primary") }, 560, Icons.ServerNetwork);
+        var name = new TextBox { Text = cfg.PeerName ?? "", Watermark = $"Standard: Rechnername ({Environment.MachineName})" };
+        var port = new TextBox { Text = cfg.PeerPort.ToString(), Watermark = "Port für eingehende Verbindungen (Standard 47120)" };
+        var enabled = new CheckBox { Content = "Peer-Synchronisation in dieser Instanz zulassen", IsChecked = cfg.PeerEnabled };
+        string fp = "";
+        try { fp = Certificates.Pretty(Certificates.Fingerprint(PeerNode.LoadOrCreateCert(AppConfig.DataDirectory, cfg.EffectivePeerName))); } catch (Exception ex) { fp = "nicht verfügbar: " + ex.Message; }
+        var fpBox = new SelectableTextBlock { Text = fp, FontFamily = new FontFamily("Consolas, Cascadia Mono, monospace"), FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Look.MutedBrush, FontSize = 12, Text = "Kein zentraler Server: Jeder Client hält die vollständige Datenbank lokal. Clients werden nach der Anmeldung unter Einstellungen → Datenbank und Peer-Synchronisation gegenseitig eingetragen. Der Geräte-Fingerabdruck dient der Überprüfung bei der Eintragung auf den anderen Clients." };
+        var r = await Dialogs.Show("Gerät und Peer-Netz", Look.V(10, Look.Labeled("Bezeichnung dieses Clients", name), Look.Labeled("Port", port), enabled, Look.Labeled("Geräte-Fingerabdruck (SHA-256)", fpBox), info),
+            new[] { ("cancel", "Abbrechen", "secondary"), ("ok", "Speichern und neu starten", "primary") }, 560, Icons.ServerNetwork);
         if (r != "ok") return;
-        cfg.Mode = mode.SelectedIndex == 1 ? "server" : "local";
-        cfg.ServerHost = host.Text?.Trim();
-        cfg.ServerPort = int.TryParse(port.Text, out var pp) ? pp : 47110;
-        cfg.ServerFingerprint = string.IsNullOrWhiteSpace(fp.Text) ? null : fp.Text.Replace(":", "").Replace(" ", "").Trim().ToUpperInvariant();
+        if (!int.TryParse(port.Text, out var pp) || pp < 1024 || pp > 65535) { Toasts.Show("Ungültiger Port (1024–65535).", "warn"); return; }
+        cfg.PeerName = string.IsNullOrWhiteSpace(name.Text) ? null : name.Text.Trim();
+        cfg.PeerPort = pp;
+        cfg.PeerEnabled = enabled.IsChecked == true;
         try { cfg.Save(); }
         catch (Exception ex) { await Dialogs.Message("Speichern nicht möglich", "Die Konfigurationsdatei NEOS.config.json konnte nicht geschrieben werden: " + ex.Message); return; }
         await StartUp();
+    }
+
+    /// <summary>Statuszeile: Synchronisationszustand gemäß Pflichtenheft 21.4.</summary>
+    public static string PeerStatusText()
+    {
+        var p = AppState.Peer;
+        if (p == null) return "Einzelplatzbetrieb · vollständige lokale Datenbank · kein Peer-Netz eingerichtet";
+        try
+        {
+            var st = p.Status();
+            var en = st.Peers.Count(x => x.Enabled);
+            if (!st.Listening) return $"Peer-Netz: {st.ListenError} · nur lokal gespeichert";
+            if (!AppState.StartSyncDone) return "Startabgleich läuft …";
+            if (st.Syncing) return $"Synchronisiert … · {st.Reachable}/{en} Clients erreichbar";
+            var parts = new List<string>();
+            if (st.Reachable == 0) parts.Add($"OFFLINE – kein Client erreichbar (0/{en}) · lokale Speicherung");
+            else parts.Add($"{st.Reachable}/{en} Clients erreichbar");
+            if (st.UnconfirmedAnywhere > 0) parts.Add($"{st.UnconfirmedAnywhere} Änderung(en) nur lokal");
+            else if (st.UnconfirmedAll > 0) parts.Add($"{st.UnconfirmedAll} Änderung(en) noch nicht auf allen Clients");
+            else parts.Add("vollständig abgeglichen");
+            if (st.OpenConflicts > 0) parts.Add($"{st.OpenConflicts} ungelöste Konflikt(e)");
+            if (st.Pending > 0) parts.Add($"{st.Pending} zurückgestellt");
+            if (st.LastSync != null) parts.Add("letzter Abgleich " + st.LastSync[^8..]);
+            return "Peer-Netz · " + string.Join(" · ", parts);
+        }
+        catch (Exception ex) { return "Peer-Status nicht verfügbar: " + ex.Message; }
+    }
+
+    public static bool PeerStatusWarn()
+    {
+        var p = AppState.Peer;
+        if (p == null) return false;
+        try { var st = p.Status(); return !st.Listening || st.Reachable == 0 || st.OpenConflicts > 0 || st.UnconfirmedAnywhere > 0 || st.Pending > 0; } catch { return true; }
     }
 
     private bool _closingConfirmed;
@@ -708,6 +731,7 @@ public sealed class MainWindow : Window
     private void Shutdown()
     {
         AppState.StopPolling();
+        AppState.StopPeer(); // beim Schließen endet jede Peer-Kommunikation
         try { if (AppState.Session != null) AppState.Svc.Logout(); } catch { }
     }
 }

@@ -179,7 +179,7 @@ public sealed partial class NeosService : INeosService
         ["wp_rows"] = new(new[] { Perm.WeekplanEdit }, new[] { "week_id","sort_order","group_label","label","time_text","color","icon","min_height","row_key" }),
         ["wp_recurring"] = new(new[] { Perm.MasterData, Perm.WeekplanEdit }, new[] { "row_key","weekday","text","interval_weeks","start_date","end_date","active" }),
         ["duties"] = new(new[] { Perm.DutyEdit }, new[] { "date","staff_id","duty_type_id","start_time","end_time","notes" }),
-        ["tasks"] = new(new[] { Perm.TasksEdit }, new[] { "title","description","priority_id","created_date","due_date","status_id","followup_date","done_date","recurrence","notes","archived" }, SoftDelete: true),
+        ["tasks"] = new(new[] { Perm.TasksEdit }, new[] { "title","description","priority_id","created_date","due_date","status_id","followup_date","done_date","recurrence","notes","archived","series_id" }, SoftDelete: true),
         ["saved_queries"] = new(new[] { Perm.Analysis }, new[] { "name","description","shared","definition" }),
         ["reports"] = new(new[] { Perm.Analysis }, new[] { "name","query_id","config","shared" }),
         ["users"] = new(new[] { Perm.Admin }, new[] { "username","display_name","position","staff_id","role","permissions","windows_login","active","must_change_password" }),
@@ -252,7 +252,7 @@ public sealed partial class NeosService : INeosService
         });
     }
 
-    internal long InsertRaw(SqliteConnection c, SqliteTransaction tx, string table, Dictionary<string, object?> vals)
+    internal long InsertRaw(SqliteConnection c, SqliteTransaction tx, string table, Dictionary<string, object?> vals, string? idSql = null)
     {
         var now = DateUtil.NowIso();
         var cols = vals.Keys.ToList();
@@ -271,6 +271,7 @@ public sealed partial class NeosService : INeosService
             "custom_values" => "neos_detid('cv', @field_id, @entity_id)",
             _ => "neos_newid()",
         };
+        if (idSql != null) idExpr = idSql;
         var colSql = (idExpr != null ? "id," : "") + string.Join(",", cols);
         var valSql = (idExpr != null ? idExpr + "," : "") + string.Join(",", cols.Select(x => "@" + x));
         if (idExpr == null)

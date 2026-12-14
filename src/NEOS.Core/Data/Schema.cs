@@ -6,7 +6,7 @@ namespace NEOS.Core.Data;
 /// </summary>
 public static class Schema
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 5;
 
     public static readonly string[] Migrations =
     {
@@ -373,6 +373,20 @@ public static class Schema
         """
         ALTER TABLE audit_log ADD COLUMN node INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX ix_audit_node ON audit_log(node, id);
+        """,
+        // ---------- Migration 4: Aufgabenserien (stabile Regel-ID für wiederkehrende Aufgaben), Konfliktauflösung ----------
+        """
+        ALTER TABLE tasks ADD COLUMN series_id INTEGER;
+        UPDATE tasks SET series_id = id WHERE recurrence IS NOT NULL AND recurrence <> 'none';
+        """,
+        // ---------- Migration 5: replizierte Konfliktübersicht (identisch auf allen Clients, Auflösung wird synchronisiert) ----------
+        """
+        CREATE TABLE sync_conflicts(
+          id INTEGER PRIMARY KEY, ts TEXT NOT NULL, tbl TEXT NOT NULL, pk TEXT NOT NULL, col TEXT,
+          kept_value TEXT, other_value TEXT, kept_hlc TEXT, other_hlc TEXT, other_origin INTEGER, kind TEXT NOT NULL,
+          resolved INTEGER NOT NULL DEFAULT 0, resolved_by TEXT, resolved_at TEXT, resolution TEXT);
+        CREATE INDEX ix_sync_conflicts_open ON sync_conflicts(resolved, ts);
+        CREATE INDEX ix_sync_conflicts_rec ON sync_conflicts(tbl, pk);
         """
     };
 }

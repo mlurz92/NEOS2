@@ -113,6 +113,10 @@ public interface INeosService
     string VerifyBackup(string file);
     void RestoreBackup(string file);
     string RunIntegrityCheck();
+    // ---- Peer-Synchronisation ----
+    List<NEOS.Core.Sync.ReplConflict> GetSyncConflicts(bool includeResolved);
+    void ResolveSyncConflict(long conflictId, bool takeOther, string? note);
+    void LogPeerChange(string action, string info);
 }
 
 public class WeekRef

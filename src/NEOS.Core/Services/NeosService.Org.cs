@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using NEOS.Core.Data;
 using NEOS.Core.Models;
 using NEOS.Core.Query;
+using NEOS.Core.Sync;
 using NEOS.Core.Util;
 
 namespace NEOS.Core.Services;
@@ -352,6 +353,8 @@ public sealed partial class NeosService
                 ["status_id"] = t.StatusId ?? md.Of(Cat.TaskStatus).FirstOrDefault()?.Id, ["followup_date"] = t.FollowupDate is null ? null : D(t.FollowupDate),
                 ["recurrence"] = Text.Clean(t.Recurrence), ["notes"] = Text.Clean(t.Notes),
             });
+            if (!string.IsNullOrEmpty(t.Recurrence) && t.Recurrence != "none")
+                c.Execute("UPDATE tasks SET series_id=id WHERE id=@id", new { id }, tx);
             foreach (var s in (t.AssigneeIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse))
                 c.Execute("INSERT OR IGNORE INTO task_assignees(task_id,staff_id) VALUES(@id,@s)", new { id, s }, tx);
             Audit(c, tx, "insert", "tasks", id, info: t.Title);
@@ -392,12 +395,16 @@ public sealed partial class NeosService
                 "monthly" => baseDate.AddMonths(1), "quarterly" => baseDate.AddMonths(3), "yearly" => baseDate.AddYears(1), _ => baseDate.AddDays(7)
             };
             var fu = DateUtil.ParseDate(t.FollowupDate) is { } f ? DateUtil.Iso(f.AddDays(next.DayNumber - baseDate.DayNumber)) : null;
+            // Stabile Vorkommens-ID (Serie + Fälligkeit): erkennen zwei Clients dieselbe Fälligkeit, entsteht dieselbe Aufgabe – kein Duplikat
+            var series = t.SeriesId ?? t.Id;
+            var occId = ReplState.DetId("taskocc", series, DateUtil.Iso(next));
+            if (c.ExecuteScalar<long>("SELECT count(*) FROM tasks WHERE id=@occId", new { occId }, tx) > 0) return occId;
             var nid = InsertRaw(c, tx, "tasks", new()
             {
                 ["title"] = t.Title, ["description"] = t.Description, ["priority_id"] = t.PriorityId, ["created_date"] = DateUtil.Iso(DateUtil.Today),
                 ["due_date"] = DateUtil.Iso(next), ["status_id"] = md.Of(Cat.TaskStatus).FirstOrDefault()?.Id, ["followup_date"] = fu,
-                ["recurrence"] = t.Recurrence, ["notes"] = t.Notes
-            });
+                ["recurrence"] = t.Recurrence, ["notes"] = t.Notes, ["series_id"] = series
+            }, occId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             c.Execute("INSERT INTO task_assignees(task_id,staff_id) SELECT @n, staff_id FROM task_assignees WHERE task_id=@t", new { n = nid, t = taskId }, tx);
             Audit(c, tx, "insert", "tasks", nid, info: $"Wiederkehrende Folgeaufgabe von {taskId}");
             return nid;
@@ -758,10 +765,70 @@ public sealed partial class NeosService
             foreach (var ext in new[] { "-wal", "-shm" }) if (File.Exists(_ctx.Db.Path + ext)) File.Delete(_ctx.Db.Path + ext);
             File.Move(tmp, _ctx.Db.Path, true);
             _ctx.Db.Migrate();
+            // Peer-Betrieb: Der wiederhergestellte Stand erhält eine NEUE Knotenidentität, damit keine bereits an andere Clients
+            // vergebenen Journalnummern erneut verwendet werden. Spätere Änderungen holt der Abgleich von den Peers zurück.
+            using var c = _ctx.Db.Open();
+            ReplSchema.Ensure(c);
+            c.Execute("DELETE FROM meta WHERE key='repl_node'");
+            c.Execute("DELETE FROM repl_pending");
+            ReplState.Init(c);
         }
         finally { _ctx.Gate.ExitWriteLock(); }
         _ctx.InvalidateMasterData();
         Write((c, tx) => Audit(c, tx, "restore", "restore", null, info: $"Wiederhergestellt aus {Path.GetFileName(file)}; Sicherheitskopie {Path.GetFileName(safety.File)}"));
+    }
+
+    // ================================================================ Peer-Synchronisation: Konflikte
+
+    public List<ReplConflict> GetSyncConflicts(bool includeResolved)
+    {
+        Need(Perm.View);
+        return Read(c => c.Query<ReplConflict>("SELECT * FROM sync_conflicts" + (includeResolved ? "" : " WHERE resolved=0") + " ORDER BY resolved, ts DESC LIMIT 5000").ToList());
+    }
+
+    /// <summary>
+    /// Konflikt nachvollziehbar auflösen: entweder den aktuell geltenden Wert bestätigen oder den aufbewahrten konkurrierenden Wert
+    /// übernehmen. Beides ist eine normale, protokollierte und an alle Clients replizierte Änderung.
+    /// </summary>
+    public void ResolveSyncConflict(long conflictId, bool takeOther, string? note)
+    {
+        Need(Perm.Admin, Perm.MasterData);
+        Write((c, tx) =>
+        {
+            var k = c.QueryFirstOrDefault<ReplConflict>("SELECT * FROM sync_conflicts WHERE id=@id", new { id = conflictId }, tx)
+                ?? throw new NeosException("Konflikt nicht gefunden.", "validation");
+            if (k.Resolved) throw new NeosException($"Der Konflikt wurde bereits von {k.ResolvedBy} am {k.ResolvedAt} aufgelöst.", "conflict");
+            string resolution;
+            if (takeOther)
+            {
+                if (k.Col == null) throw new NeosException("Für diesen Konflikttyp (Neuanlage/Löschung) ist keine automatische Übernahme möglich. Bitte den Datensatz manuell anpassen und den Konflikt anschließend bestätigen.", "validation");
+                if (!ReplSchema.ReplicatedTables(c).Contains(k.Tbl)) throw new NeosException("Tabelle nicht synchronisiert.", "validation");
+                var cols = ReplSchema.Columns(c, k.Tbl).Select(x => x.name).ToHashSet();
+                if (!cols.Contains(k.Col)) throw new NeosException("Feld existiert nicht mehr.", "validation");
+                var pk = ReplSchema.PkCols(c, k.Tbl);
+                var (w, p) = ReplEngine.Where(pk, k.Pk);
+                var cur = c.ExecuteScalar<string?>($"SELECT CAST(\"{k.Col}\" AS TEXT) FROM \"{k.Tbl}\" WHERE {w}", p, tx);
+                p.Add("@v", k.OtherValue);
+                var extra = cols.Contains("modified_at") ? ", modified_at=@at, modified_by=@by" : "";
+                if (cols.Contains("version")) extra += ", version=version+1";
+                p.Add("@at", DateUtil.NowIso()); p.Add("@by", User);
+                if (c.Execute($"UPDATE \"{k.Tbl}\" SET \"{k.Col}\"=@v{extra} WHERE {w}", p, tx) == 0)
+                    throw new NeosException("Der betroffene Datensatz existiert nicht mehr.", "validation");
+                Audit(c, tx, "update", k.Tbl, long.TryParse(k.Pk, out var eid) ? eid : null, k.Col, cur, k.OtherValue, "Konfliktauflösung: konkurrierender Wert übernommen");
+                resolution = "Konkurrierender Wert übernommen";
+            }
+            else resolution = "Geltender Wert bestätigt";
+            if (!string.IsNullOrWhiteSpace(note)) resolution += " – " + note.Trim();
+            c.Execute("UPDATE sync_conflicts SET resolved=1, resolved_by=@u, resolved_at=@at, resolution=@r WHERE id=@id", new { u = User, at = DateUtil.NowIso(), r = resolution, id = conflictId }, tx);
+            Audit(c, tx, "resolve", "sync_conflicts", conflictId, info: $"{k.Tbl} {k.Pk} {k.Col}: {resolution}");
+        });
+    }
+
+    /// <summary>Änderungen der Peer-Konfiguration (Eintragen, Sperren, Entfernen, Beitritt) im Änderungsprotokoll festhalten.</summary>
+    public void LogPeerChange(string action, string info)
+    {
+        Need(Perm.Admin);
+        Write((c, tx) => Audit(c, tx, action, "peer", null, info: info));
     }
 
     public string RunIntegrityCheck()

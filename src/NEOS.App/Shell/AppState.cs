@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Threading;
 using NEOS.Core.Models;
 using NEOS.Core.Net;
+using NEOS.Core.Sync;
 using NEOS.Core.Services;
 
 namespace NEOS.App.Shell;
@@ -14,7 +15,6 @@ public static class AppState
     public static NeosService? LocalService { get; private set; }
     public static SessionInfo Session { get; set; } = null!;
     public static MasterData Md { get; private set; } = new();
-    public static bool IsRemote => LocalContext is null;
 
     public static event Action? MasterDataChanged;
     public static event Action<IReadOnlyList<ChangeInfo>>? DataChanged;
@@ -33,29 +33,59 @@ public static class AppState
     private static bool _polling;
     private static DateTime _lastBackupCheck = DateTime.Now.AddMinutes(-4);
 
-    /// <summary>Stellt die Verbindung zum Datenbestand her (lokal oder Server). Läuft im Hintergrund-Thread.</summary>
+    public static PeerNode? Peer { get; private set; }
+    public static string? SnapshotInstalled { get; private set; }
+    /// <summary>Startabgleich abgeschlossen (oder kein Netz eingerichtet / keine Gegenstelle erreichbar → gekennzeichneter Offline-Betrieb).</summary>
+    public static bool StartSyncDone { get; private set; }
+    public static string? StartSyncResult { get; private set; }
+    public static event Action? PeerStatusChanged;
+
+    /// <summary>Öffnet die lokale Datenbank (vorher ggf. heruntergeladene Beitrittskopie übernehmen) und startet die Peer-Synchronisation. Hintergrund-Thread.</summary>
     public static void Connect(AppConfig cfg)
     {
-        if (cfg.Mode == "server")
+        var dir = AppConfig.DataDirectory;
+        Directory.CreateDirectory(dir);
+        // Schreibtest: portabler Betrieb erfordert einen beschreibbaren Programmordner
+        var probe = Path.Combine(dir, ".schreibtest");
+        try { File.WriteAllText(probe, "ok"); File.Delete(probe); }
+        catch (Exception ex) { throw new NeosException($"Der Datenordner „{dir}“ ist nicht beschreibbar ({ex.GetType().Name}). Bitte NEOS in einen Ordner mit Schreibrechten entpacken (z. B. Eigene Dateien) oder den Installer verwenden.", "config"); }
+        StopPeer();
+        SnapshotInstalled = PeerNode.InstallPendingSnapshot(dir);
+        var ctx = Bootstrap.Initialize(dir, "local", cfg.DemoDataOnFirstStart && SnapshotInstalled == null, cfg.TestUsersOnFirstStart && SnapshotInstalled == null);
+        LocalContext = ctx;
+        LocalService = new NeosService(ctx);
+        Svc = LocalService;
+        StartSyncDone = false; StartSyncResult = null;
+        StartPeer(cfg);
+    }
+
+    /// <summary>Peer-Knoten starten, sofern dieser Client einem NEOS-Netz angehört.</summary>
+    public static void StartPeer(AppConfig cfg)
+    {
+        if (LocalContext is null) return;
+        StopPeer();
+        string? net;
+        using (var c = LocalContext.Db.Open()) net = PeerNode.NetworkId(c);
+        if (!cfg.PeerEnabled || net == null) { StartSyncDone = true; StartSyncResult = null; return; }
+        var node = new PeerNode(LocalContext, cfg.PeerPort, cfg.EffectivePeerName, m => ErrorLog.Info("Peer: " + m));
+        node.Applied += tables => Dispatcher.UIThread.Post(() => { _ = PollOnce(); });
+        node.StatusChanged += () => Dispatcher.UIThread.Post(() => PeerStatusChanged?.Invoke());
+        node.Start();
+        Peer = node;
+        // Startabgleich: alle erreichbaren Clients, beidseitig (Gegenstellen werden angestoßen)
+        _ = Task.Run(async () =>
         {
-            if (string.IsNullOrWhiteSpace(cfg.ServerHost)) throw new NeosException("Kein NEOS-Server konfiguriert (Einstellungen → Datenbank).", "config");
-            if (string.IsNullOrWhiteSpace(cfg.ServerFingerprint)) throw new NeosException("Für den NEOS-Server ist kein Zertifikat-Fingerabdruck hinterlegt. Bitte die Verbindung in der Anmeldemaske einrichten.", "config");
-            Svc = RemoteService.Create(cfg.ServerHost!, cfg.ServerPort, cfg.ServerFingerprint);
-            LocalContext = null; LocalService = null;
-        }
-        else
-        {
-            var dir = AppConfig.DataDirectory;
-            Directory.CreateDirectory(dir);
-            // Schreibtest: portabler Betrieb erfordert einen beschreibbaren Programmordner
-            var probe = Path.Combine(dir, ".schreibtest");
-            try { File.WriteAllText(probe, "ok"); File.Delete(probe); }
-            catch (Exception ex) { throw new NeosException($"Der Datenordner „{dir}“ ist nicht beschreibbar ({ex.GetType().Name}). Bitte NEOS in einen Ordner mit Schreibrechten entpacken (z. B. Eigene Dateien) oder den Installer verwenden.", "config"); }
-            var ctx = Bootstrap.Initialize(dir, "local", cfg.DemoDataOnFirstStart, cfg.TestUsersOnFirstStart);
-            LocalContext = ctx;
-            LocalService = new NeosService(ctx);
-            Svc = LocalService;
-        }
+            try { StartSyncResult = await node.SyncAll(true); }
+            catch (Exception ex) { StartSyncResult = "Startabgleich fehlgeschlagen: " + ex.Message; }
+            StartSyncDone = true;
+            Dispatcher.UIThread.Post(() => { PeerStatusChanged?.Invoke(); _ = PollOnce(); });
+        });
+    }
+
+    public static void StopPeer()
+    {
+        try { Peer?.Dispose(); } catch { }
+        Peer = null;
     }
 
     public static void AfterLogin(SessionInfo s)
@@ -115,7 +145,7 @@ public static class AppState
         if (LocalContext != null && LocalService != null && DateTime.Now - _lastBackupCheck > TimeSpan.FromMinutes(5))
         {
             _lastBackupCheck = DateTime.Now;
-            // Einzelplatzbetrieb: automatische Sicherung im Client (im Serverbetrieb übernimmt der Server)
+            // Automatische lokale Sicherung (jeder Client sichert seine vollständige Kopie inkl. noch nicht replizierter Änderungen)
             _ = Task.Run(() => { try { BackupScheduler.RunIfDue(LocalContext, LocalService); } catch (Exception ex) { ErrorLog.Write("Automatische Sicherung", ex); } });
         }
     }

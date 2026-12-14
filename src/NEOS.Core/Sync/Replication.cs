@@ -182,7 +182,7 @@ public static class ReplSchema
 {
     /// <summary>Nur lokal gehaltene Tabellen (nicht repliziert).</summary>
     public static readonly HashSet<string> LocalTables = new(StringComparer.OrdinalIgnoreCase)
-    { "meta", "backup_log", "repl_log", "repl_field", "repl_tomb", "repl_conflicts", "repl_pending", "repl_peers", "sqlite_sequence" };
+    { "meta", "backup_log", "repl_log", "repl_field", "repl_tomb", "repl_conflicts", "repl_pending", "repl_peers", "sqlite_sequence", "login_attempts" };
 
     public const string Tables = """
         CREATE TABLE IF NOT EXISTS repl_log(
@@ -225,6 +225,10 @@ public static class ReplSchema
     public static void Ensure(SqliteConnection c)
     {
         c.Execute(Tables);
+        var peerCols = Columns(c, "repl_peers").Select(x => x.name).ToHashSet();
+        if (!peerCols.Contains("acked")) c.Execute("ALTER TABLE repl_peers ADD COLUMN acked INTEGER NOT NULL DEFAULT 0");
+        if (!peerCols.Contains("peer_version")) c.Execute("ALTER TABLE repl_peers ADD COLUMN peer_version TEXT");
+        if (!peerCols.Contains("disabled_at")) c.Execute("ALTER TABLE repl_peers ADD COLUMN disabled_at TEXT");
         using var tx = c.BeginTransaction();
         foreach (var name in c.Query<string>("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'repl\\_%' ESCAPE '\\'", transaction: tx).ToList())
             c.Execute($"DROP TRIGGER \"{name}\"", transaction: tx);
@@ -277,6 +281,7 @@ public sealed class ReplEntry
 
 public sealed class ReplConflict
 {
+    public string? Resolution { get; set; }
     public long Id { get; set; }
     public string Ts { get; set; } = "";
     public string Tbl { get; set; } = "";
@@ -553,10 +558,24 @@ public static class ReplEngine
         else c.Execute("INSERT OR IGNORE INTO repl_pending(origin,oseq,entry,reason) VALUES(@o,@s,@j,@reason)", new { o = e.Origin, s = e.Oseq, j = JsonSerializer.Serialize(e), reason }, tx);
     }
 
-    static void Conflict(SqliteConnection c, SqliteTransaction tx, ReplEntry e, string? col, string? kept, string? other, string? keptHlc, string kind) =>
-        c.Execute(@"INSERT INTO repl_conflicts(ts,tbl,pk,col,kept_value,other_value,kept_hlc,other_hlc,other_origin,kind)
-                    VALUES(datetime('now','localtime'),@tbl,@pk,@col,@kept,@other,@keptHlc,@hlc,@origin,@kind)",
-            new { tbl = e.Tbl, pk = e.Pk, col, kept, other, keptHlc, hlc = e.Hlc, origin = e.Origin, kind }, tx);
+    /// <summary>
+    /// Konflikt sichtbar aufbewahren. Die Konflikttabelle ist selbst repliziert; die deterministische ID (Datensatz, Feld,
+    /// Zeitstempel des unterlegenen Werts) sorgt dafür, dass mehrere Clients denselben Konflikt nur einmal führen.
+    /// </summary>
+    static void Conflict(SqliteConnection c, SqliteTransaction tx, ReplEntry e, string? col, string? kept, string? other, string? keptHlc, string kind)
+    {
+        var id = ReplState.DetId("cfl", e.Tbl, e.Pk, col ?? "", e.Hlc);
+        if (c.ExecuteScalar<long>("SELECT count(*) FROM sync_conflicts WHERE id=@id", new { id }, tx) > 0) return;
+        var prev = ReplState.Applying;
+        ReplState.Applying = false; // eigener Journaleintrag → Weitergabe an alle Clients
+        try
+        {
+            c.Execute(@"INSERT INTO sync_conflicts(id,ts,tbl,pk,col,kept_value,other_value,kept_hlc,other_hlc,other_origin,kind)
+                        VALUES(@id,datetime('now','localtime'),@tbl,@pk,@col,@kept,@other,@keptHlc,@hlc,@origin,@kind)",
+                new { id, tbl = e.Tbl, pk = e.Pk, col, kept, other, keptHlc, hlc = e.Hlc, origin = e.Origin, kind }, tx);
+        }
+        finally { ReplState.Applying = prev; }
+    }
 
     static bool Same(object? a, object? b)
     {
@@ -573,17 +592,5 @@ public static class ReplEngine
         _ => v.ToString(),
     };
 
-    /// <summary>Konfliktwert übernehmen: setzt den aufbewahrten Wert als neue (replizierte) Änderung.</summary>
-    public static void TakeOther(SqliteConnection c, long conflictId, string user)
-    {
-        using var tx = c.BeginTransaction();
-        var k = c.QueryFirst<ReplConflict>("SELECT * FROM repl_conflicts WHERE id=@id", new { id = conflictId }, tx);
-        if (k.Col == null) throw new InvalidOperationException("Für diesen Konflikttyp ist keine automatische Übernahme möglich – Werte bitte manuell übertragen.");
-        var pk = ReplSchema.PkCols(c, k.Tbl);
-        var (w, p) = PkWhere(pk, k.Pk);
-        p.Add("@v", k.OtherValue);
-        c.Execute($"UPDATE \"{k.Tbl}\" SET \"{k.Col}\"=@v WHERE {w}", p, tx);
-        c.Execute("UPDATE repl_conflicts SET resolved=1, resolved_by=@u, resolved_at=datetime('now','localtime') WHERE id=@id", new { u = user + " (Wert übernommen)", id = conflictId }, tx);
-        tx.Commit();
-    }
+    internal static (string sql, DynamicParameters p) Where(List<string> pk, string pkText) => PkWhere(pk, pkText);
 }

@@ -4,18 +4,23 @@ namespace NEOS.App;
 
 /// <summary>
 /// Client-Konfiguration (NEOS.config.json neben NEOS.exe). Keine Zugangsdaten: Benutzername/Passwort werden nie gespeichert.
-/// Mode "local": Einzelplatz/Testbetrieb mit Datenbank im Ordner Data. Mode "server": zentraler NEOS-Server im Kliniknetz.
+/// Jeder Client hält die vollständige Datenbank lokal im Ordner Data. Gehört er einem NEOS-Peer-Netz an (Einstellungen →
+/// Datenbank und Peer-Synchronisation), gleicht er sich bei geöffneter Anwendung direkt mit den eingetragenen Clients ab.
+/// Es gibt keinen zentralen Server und keinen Hintergrunddienst.
 /// </summary>
 public sealed class AppConfig
 {
-    public string Mode { get; set; } = "local";
-    public string? ServerHost { get; set; }
-    public int ServerPort { get; set; } = 47110;
-    public string? ServerFingerprint { get; set; }
+    /// <summary>Gerätespezifisch: TCP-Port für eingehende Peer-Verbindungen (Firewall-Freigabe durch Klinik-IT).</summary>
+    public int PeerPort { get; set; } = 47120;
+    /// <summary>Gerätespezifisch: Anzeigename dieses Clients im Peer-Netz (Standard: Rechnername).</summary>
+    public string? PeerName { get; set; }
+    /// <summary>Peer-Synchronisation in dieser Instanz zulassen (false = reiner Einzelplatz-/Testbetrieb).</summary>
+    public bool PeerEnabled { get; set; } = true;
     public string DataDir { get; set; } = "Data";
     public bool DemoDataOnFirstStart { get; set; } = true;
     public bool TestUsersOnFirstStart { get; set; } = true;
 
+    public string EffectivePeerName => string.IsNullOrWhiteSpace(PeerName) ? Environment.MachineName : PeerName!.Trim();
     public static string BaseDirectory => AppContext.BaseDirectory;
     public static string ConfigPath => Path.Combine(BaseDirectory, "NEOS.config.json");
     private static AppConfig? _current;
