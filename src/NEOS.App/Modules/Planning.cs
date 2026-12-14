@@ -452,7 +452,7 @@ public static class Planning
     public static bool IsRunning(Appointment a) => Md.L(a.StatusId)?.Has(LookupFlags.Running) == true;
 
     /// <summary>Konfiguriert eine Tabelle mit allen Standardfunktionen der Terminplanung.</summary>
-    public static SheetGrid CreateGrid(string id, List<SheetColumn> cols, Func<string>? newDate, Func<long?>? newWorkarea, Func<Task> reload, bool autoHeight)
+    public static SheetGrid CreateGrid(string id, List<SheetColumn> cols, Func<string>? newDate, Func<long?>? newWorkarea, Func<Task> reload, bool autoHeight, string kind = "exam")
     {
         var g = new SheetGrid { GridId = id, AutoHeight = autoHeight, RowKey = r => ((Appointment)r).Id };
         g.Columns.AddRange(cols);
@@ -469,7 +469,7 @@ public static class Planning
             g.DragPayload = DragPayload;
             if (newDate != null)
             {
-                g.NewRow = NewRowHandler(newDate, newWorkarea ?? (() => null), () => g.Columns);
+                g.NewRow = NewRowHandler(newDate, newWorkarea ?? (() => null), () => g.Columns, kind);
                 g.DropPayload = (payload, target, copy) => Drop(payload, newDate(), newWorkarea?.Invoke() ?? (target as Appointment)?.WorkareaId, copy);
             }
         }
