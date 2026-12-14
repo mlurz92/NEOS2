@@ -45,6 +45,7 @@ public sealed class Db
 
     public static void RegisterFunctions(SqliteConnection c)
     {
+        NEOS.Core.Sync.ReplState.Register(c);
         c.CreateFunction("neos_fold", (string? s) => Text.Fold(s), isDeterministic: true);
         c.CreateFunction("neos_age", (string? birthDate, long? birthYear, string? at) =>
         {

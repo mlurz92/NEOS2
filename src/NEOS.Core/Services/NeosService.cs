@@ -32,7 +32,7 @@ public sealed class ServiceContext
     /// <summary>Stammdaten-Cache, invalidiert über die Änderungssequenz der Stammdatentabellen.</summary>
     internal MasterData GetCachedMasterData(SqliteConnection c, Func<SqliteConnection, MasterData> load)
     {
-        var seq = c.ExecuteScalar<long?>("SELECT max(id) FROM audit_log WHERE entity IN ('lookups','staff','products','custom_fields','wp_templates','settings','wp_template_rows','restore')") ?? 0;
+        var seq = c.ExecuteScalar<long?>("SELECT max(lseq) FROM repl_log WHERE tbl IN ('lookups','staff','products','custom_fields','wp_templates','settings','wp_template_rows')") ?? 0;
         lock (_mdLock)
         {
             if (_md != null && seq == _mdSeq) return _md;
@@ -87,6 +87,7 @@ public sealed partial class NeosService : INeosService
             {
                 var r = f(c, tx);
                 tx.Commit();
+                NEOS.Core.Sync.PeerNode.Current?.Kick();
                 return r;
             }
             catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
@@ -104,12 +105,13 @@ public sealed partial class NeosService : INeosService
     /// <summary>Protokolleintrag mit Hash-Kette (SHA-256 über Vorgänger-Hash und Inhalt).</summary>
     internal void Audit(SqliteConnection c, SqliteTransaction tx, string action, string? entity, long? id, string? field = null, object? oldV = null, object? newV = null, string? info = null)
     {
-        var prev = c.ExecuteScalar<string?>("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1", transaction: tx) ?? "";
+        var node = NEOS.Core.Sync.ReplState.Node;
+        var prev = c.ExecuteScalar<string?>("SELECT hash FROM audit_log WHERE node=@node ORDER BY id DESC LIMIT 1", new { node }, tx) ?? "";
         var ts = DateUtil.NowIso();
         string? o = Str(oldV), n = Str(newV);
         var hash = Text.Sha256Hex(string.Join("\u001f", prev, ts, User, action, entity, id, field, o, n, info));
-        c.Execute("INSERT INTO audit_log(ts,user_name,action,entity,entity_id,field,old_value,new_value,info,prev_hash,hash) VALUES(@ts,@u,@action,@entity,@id,@field,@o,@n,@info,@prev,@hash)",
-            new { ts, u = User, action, entity, id, field, o, n, info, prev, hash }, tx);
+        c.Execute("INSERT INTO audit_log(id,node,ts,user_name,action,entity,entity_id,field,old_value,new_value,info,prev_hash,hash) VALUES(neos_newid(),@node,@ts,@u,@action,@entity,@id,@field,@o,@n,@info,@prev,@hash)",
+            new { node, ts, u = User, action, entity, id, field, o, n, info, prev, hash }, tx);
     }
 
     private static string? Str(object? v) => v switch
@@ -131,7 +133,7 @@ public sealed partial class NeosService : INeosService
                 {
                     JsonValueKind.Null or JsonValueKind.Undefined => null,
                     JsonValueKind.String => je.GetString() is { } s && s.Length > 0 ? s : null,
-                    JsonValueKind.Number => je.TryGetInt64(out var l) ? l : je.GetDouble(),
+                    JsonValueKind.Number => je.TryGetInt64(out var l) ? (object)l : je.GetDouble(),
                     JsonValueKind.True => 1L,
                     JsonValueKind.False => 0L,
                     _ => je.GetRawText()
@@ -259,7 +261,21 @@ public sealed partial class NeosService : INeosService
         var p = new DynamicParameters();
         foreach (var (k, v) in vals) p.Add("@" + k, v);
         if (hasAudit) { p.Add("@created_at", now); p.Add("@created_by", User); p.Add("@modified_at", now); p.Add("@modified_by", User); }
-        return c.ExecuteScalar<long>($"INSERT INTO {table}({string.Join(",", cols)}) VALUES({string.Join(",", cols.Select(x => "@" + x))}); SELECT last_insert_rowid();", p, tx);
+        // Replikationssichere Schlüssel: knotenbezogener ID-Bereich bzw. deterministische ID für natürlich eindeutige Datensätze
+        string? idExpr = table switch
+        {
+            "task_assignees" or "backup_log" => null,
+            "wp_weeks" => "neos_detid('wpw', @iso_year, @iso_week)",
+            "duties" => "neos_detid('duty', @date, @staff_id, @duty_type_id)",
+            "wp_cells" => "neos_detid('wpc', @row_id, @day)",
+            "custom_values" => "neos_detid('cv', @field_id, @entity_id)",
+            _ => "neos_newid()",
+        };
+        var colSql = (idExpr != null ? "id," : "") + string.Join(",", cols);
+        var valSql = (idExpr != null ? idExpr + "," : "") + string.Join(",", cols.Select(x => "@" + x));
+        if (idExpr == null)
+            return c.ExecuteScalar<long>($"INSERT INTO {table}({colSql}) VALUES({valSql}); SELECT last_insert_rowid();", p, tx);
+        return c.ExecuteScalar<long>($"INSERT INTO {table}({colSql}) VALUES({valSql}) RETURNING id;", p, tx);
     }
 
     public void Patch(string table, long id, Dictionary<string, object?> changes, Dictionary<string, object?>? originals)
@@ -464,12 +480,13 @@ public sealed partial class NeosService : INeosService
             throw new NeosException("Das Passwort muss mindestens 10 Zeichen lang sein und Buchstaben sowie mindestens eine Ziffer oder ein Sonderzeichen enthalten.", "validation");
     }
 
-    public long GetChangeSeq() => Read(c => c.ExecuteScalar<long?>("SELECT max(id) FROM audit_log") ?? 0);
+    public long GetChangeSeq() => Read(c => c.ExecuteScalar<long?>("SELECT max(lseq) FROM repl_log") ?? 0);
 
     public List<ChangeInfo> GetChangesSince(long seq, int max)
     {
         if (_s is null) throw new NeosException("Nicht angemeldet.", "auth");
-        return Read(c => c.Query<ChangeInfo>("SELECT id AS seq, entity, user_name, action FROM audit_log WHERE id>@seq AND action NOT IN ('login','logout','login_failed') ORDER BY id LIMIT @max",
+        return Read(c => c.Query<ChangeInfo>(@"SELECT lseq AS seq, tbl AS entity, json_extract(data,'$.modified_by') AS user_name, CASE op WHEN 'd' THEN 'delete' ELSE 'update' END AS action
+              FROM repl_log WHERE lseq>@seq AND tbl NOT IN ('audit_log') ORDER BY lseq LIMIT @max",
             new { seq, max = Math.Clamp(max, 1, 5000) }).ToList());
     }
 

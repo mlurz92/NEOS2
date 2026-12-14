@@ -87,8 +87,8 @@ FROM appointments a LEFT JOIN patients p ON p.id=a.patient_id LEFT JOIN cases c 
             vals["duration_actual"] = null; vals["start_actual"] = null; vals["end_actual"] = null; vals["anesthesia_actual_id"] = null;
             vals["status_id"] = md.Of(Cat.Status).FirstOrDefault(l => l.Has(LookupFlags.Planned))?.Id;
             var nid = InsertRaw(c, tx, "appointments", vals);
-            c.Execute("INSERT INTO procedures(appointment_id,type_id,type_name,sort_order) SELECT @n,type_id,type_name,sort_order FROM procedures WHERE appointment_id=@id", new { n = nid, id }, tx);
-            c.Execute("INSERT INTO participants(appointment_id,staff_id,role_id,sort_order,created_at,created_by) SELECT @n,staff_id,role_id,sort_order,@t,@u FROM participants WHERE appointment_id=@id", new { n = nid, id, t = DateUtil.NowIso(), u = User }, tx);
+            c.Execute("INSERT INTO procedures(id,appointment_id,type_id,type_name,sort_order) SELECT neos_newid(),@n,type_id,type_name,sort_order FROM procedures WHERE appointment_id=@id", new { n = nid, id }, tx);
+            c.Execute("INSERT INTO participants(id,appointment_id,staff_id,role_id,sort_order,created_at,created_by) SELECT neos_newid(),@n,staff_id,role_id,sort_order,@t,@u FROM participants WHERE appointment_id=@id", new { n = nid, id, t = DateUtil.NowIso(), u = User }, tx);
             Audit(c, tx, "insert", "appointments", nid, info: $"Kopie von Termin {id}");
             return nid;
         });
@@ -110,7 +110,7 @@ FROM appointments a LEFT JOIN patients p ON p.id=a.patient_id LEFT JOIN cases c 
         {
             var name = c.ExecuteScalar<string?>("SELECT name FROM lookups WHERE id=@t AND category='intervention_type'", new { t }, tx)
                        ?? throw new NeosException("Unbekannte Interventionsart.", "validation");
-            c.Execute("INSERT INTO procedures(appointment_id,type_id,type_name,sort_order) VALUES(@a,@t,@n,@s)", new { a = appointmentId, t, n = name, s = i++ }, tx);
+            c.Execute("INSERT INTO procedures(id,appointment_id,type_id,type_name,sort_order) VALUES(neos_newid(),@a,@t,@n,@s)", new { a = appointmentId, t, n = name, s = i++ }, tx);
         }
         c.Execute("UPDATE appointments SET version=version+1, modified_at=@at, modified_by=@by WHERE id=@a", new { a = appointmentId, at = DateUtil.NowIso(), by = User }, tx);
         Audit(c, tx, "update", "appointments", appointmentId, "procedures", string.Join(",", old), string.Join(",", typeIds));
@@ -472,7 +472,7 @@ FROM appointments a LEFT JOIN patients p ON p.id=a.patient_id LEFT JOIN cases c 
         var newStr = text ?? num?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (oldStr == newStr) return;
         if (v is null) c.Execute("DELETE FROM custom_values WHERE field_id=@f AND entity_id=@e", new { f = f.Id, e = entityId }, tx);
-        else c.Execute(@"INSERT INTO custom_values(field_id,entity_id,value_text,value_num,created_at,created_by,modified_at,modified_by) VALUES(@f,@e,@t,@n,@at,@by,@at,@by)
+        else c.Execute(@"INSERT INTO custom_values(id,field_id,entity_id,value_text,value_num,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('cv', @f, @e),@f,@e,@t,@n,@at,@by,@at,@by)
             ON CONFLICT(field_id,entity_id) DO UPDATE SET value_text=excluded.value_text, value_num=excluded.value_num, version=version+1, modified_at=excluded.modified_at, modified_by=excluded.modified_by",
             new { f = f.Id, e = entityId, t = text, n = num, at = DateUtil.NowIso(), by = User }, tx);
         Audit(c, tx, "update", "custom_values", entityId, f.Name, oldStr, newStr, $"field {f.Id} ({f.Module})");

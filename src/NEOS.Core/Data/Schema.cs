@@ -6,7 +6,7 @@ namespace NEOS.Core.Data;
 /// </summary>
 public static class Schema
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public static readonly string[] Migrations =
     {
@@ -368,6 +368,11 @@ public static class Schema
           LEFT JOIN patients p ON p.id = a.patient_id
           LEFT JOIN cases c ON c.id = a.case_id
           WHERE a.kind = 'intervention' AND a.deleted = 0;
+        """,
+        // ---------- Migration 3: serverlose Replikation (Hash-Kette je Client/Knoten) ----------
+        """
+        ALTER TABLE audit_log ADD COLUMN node INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX ix_audit_node ON audit_log(node, id);
         """
     };
 }

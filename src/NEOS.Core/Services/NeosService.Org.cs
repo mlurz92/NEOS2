@@ -78,12 +78,12 @@ public sealed partial class NeosService
         if (t is null) throw new NeosException("Es ist keine Wochenplanvorlage vorhanden.", "validation");
         var wid = InsertRaw(c, tx, "wp_weeks", new() { ["iso_year"] = (long)y, ["iso_week"] = (long)w, ["template_id"] = t.Id, ["template_name"] = t.Name });
         // Momentaufnahme der Vorlagenzeilen: spätere Vorlagenänderungen verändern diese Woche nicht
-        c.Execute(@"INSERT INTO wp_rows(week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
-            SELECT @wid,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t ORDER BY sort_order",
+        c.Execute(@"INSERT INTO wp_rows(id,week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
+            SELECT neos_detid('wpr', @wid, id),@wid,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t ORDER BY sort_order",
             new { wid, t = t.Id, at = DateUtil.NowIso(), by = User }, tx);
         var rows = c.Query<WpRow>("SELECT * FROM wp_rows WHERE week_id=@wid", new { wid }, tx).ToList();
         foreach (var g in RecurringFor(c, tx, y, w, rows).GroupBy(x => (x.row.Id, x.day)))
-            c.Execute("INSERT INTO wp_cells(row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(@r,@d,@t,'recurring',@at,@by,@at,@by)",
+            c.Execute("INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('wpc', @r, @d),@r,@d,@t,'recurring',@at,@by,@at,@by)",
                 new { r = g.Key.Id, d = g.Key.day, t = string.Join("\n", g.Select(x => x.text)), at = DateUtil.NowIso(), by = User }, tx);
         Audit(c, tx, "insert", "wp_weeks", wid, info: $"KW {w}/{y} aus Vorlage „{t.Name}“");
         return wid;
@@ -106,7 +106,7 @@ public sealed partial class NeosService
                 {
                     if (text is null) continue;
                     if (!force && cell.Version > 0) throw new NeosException("Bearbeitungskonflikt: Die Zelle wurde zwischenzeitlich geleert.", "conflict");
-                    c.Execute("INSERT INTO wp_cells(row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(@r,@d,@t,@s,@at,@by,@at,@by)",
+                    c.Execute("INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('wpc', @r, @d),@r,@d,@t,@s,@at,@by,@at,@by)",
                         new { r = cell.RowId, d = cell.Day, t = text, s = cell.Source ?? "manual", at = DateUtil.NowIso(), by = User }, tx);
                     Audit(c, tx, "update", "wp_cells", cell.RowId, $"Tag {cell.Day}", null, text, $"Woche {weekId}");
                 }
@@ -151,13 +151,13 @@ public sealed partial class NeosService
                 long rid;
                 if (target is null)
                 {
-                    rid = c.ExecuteScalar<long>(@"INSERT INTO wp_rows(week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
-                        VALUES(@d,@s,@g,@l,@t,@c,@i,@h,@k,@at,@by); SELECT last_insert_rowid();",
+                    rid = c.ExecuteScalar<long>(@"INSERT INTO wp_rows(id,week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
+                        VALUES(neos_detid('wpr', @d, COALESCE(@k, @l), @s),@d,@s,@g,@l,@t,@c,@i,@h,@k,@at,@by); SELECT last_insert_rowid();",
                         new { d = dst, s = r.SortOrder, g = r.GroupLabel, l = r.Label, t = r.TimeText, c = r.Color, i = r.Icon, h = r.MinHeight, k = r.RowKey, at = DateUtil.NowIso(), by = User }, tx);
                 }
                 else rid = target.Id;
-                n += c.Execute(@"INSERT INTO wp_cells(row_id,day,text,source,created_at,created_by,modified_at,modified_by)
-                    SELECT @rid, day, text, source, @at, @by, @at, @by FROM wp_cells WHERE row_id=@src AND text IS NOT NULL
+                n += c.Execute(@"INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by)
+                    SELECT neos_detid('wpc', @rid, day), @rid, day, text, source, @at, @by, @at, @by FROM wp_cells WHERE row_id=@src AND text IS NOT NULL
                     ON CONFLICT(row_id,day) DO UPDATE SET text=excluded.text, source=excluded.source, version=version+1, modified_at=excluded.modified_at, modified_by=excluded.modified_by",
                     new { rid, src = r.Id, at = DateUtil.NowIso(), by = User }, tx);
             }
@@ -186,8 +186,8 @@ public sealed partial class NeosService
         return Write((c, tx) =>
         {
             var id = InsertRaw(c, tx, "wp_templates", new() { ["name"] = string.IsNullOrWhiteSpace(name) ? "Neue Vorlage" : name.Trim(), ["is_default"] = 0L });
-            c.Execute(@"INSERT INTO wp_template_rows(template_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
-                SELECT @id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t",
+            c.Execute(@"INSERT INTO wp_template_rows(id,template_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
+                SELECT neos_newid(),@id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t",
                 new { id, t = templateId, at = DateUtil.NowIso(), by = User }, tx);
             Audit(c, tx, "insert", "wp_templates", id, info: $"Kopie von Vorlage {templateId}");
             _ctx.InvalidateMasterData();
@@ -218,8 +218,8 @@ public sealed partial class NeosService
             var oldCells = c.Query<WpCell>("SELECT wc.* FROM wp_cells wc JOIN wp_rows r ON r.id=wc.row_id WHERE r.week_id=@w", new { w = weekId }, tx).ToList();
             var tname = c.ExecuteScalar<string>("SELECT name FROM wp_templates WHERE id=@t", new { t = templateId }, tx);
             c.Execute("DELETE FROM wp_rows WHERE week_id=@w", new { w = weekId }, tx);
-            c.Execute(@"INSERT INTO wp_rows(week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
-                SELECT @w,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t",
+            c.Execute(@"INSERT INTO wp_rows(id,week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
+                SELECT neos_detid('wpr', @w, id),@w,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@at,@by FROM wp_template_rows WHERE template_id=@t",
                 new { w = weekId, t = templateId, at = DateUtil.NowIso(), by = User }, tx);
             var rows = c.Query<WpRow>("SELECT * FROM wp_rows WHERE week_id=@w", new { w = weekId }, tx).ToList();
             var lost = 0;
@@ -228,7 +228,7 @@ public sealed partial class NeosService
                 var orow = old.First(r => r.Id == oc.RowId);
                 var nrow = rows.FirstOrDefault(r => r.RowKey == orow.RowKey && (orow.RowKey != null || r.Label == orow.Label));
                 if (nrow is null) { lost++; continue; }
-                c.Execute("INSERT INTO wp_cells(row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(@r,@d,@t,@s,@at,@by,@at,@by) ON CONFLICT(row_id,day) DO NOTHING",
+                c.Execute("INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('wpc', @r, @d),@r,@d,@t,@s,@at,@by,@at,@by) ON CONFLICT(row_id,day) DO NOTHING",
                     new { r = nrow.Id, d = oc.Day, t = oc.Text, s = oc.Source, at = DateUtil.NowIso(), by = User }, tx);
             }
             if (lost > 0) throw new NeosException($"{lost} Einträge hätten keine passende Zeile in der Vorlage. Vorgang abgebrochen.", "validation");
@@ -267,7 +267,7 @@ public sealed partial class NeosService
                         res.Skipped.Add($"{DateUtil.WeekdayShort(monday.AddDays(d))} {row.Label}: manueller Eintrag „{cur.Text}“ ≠ Dienstplan „{text}“");
                         continue;
                     }
-                    c.Execute(@"INSERT INTO wp_cells(row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(@r,@d,@t,'duty',@at,@by,@at,@by)
+                    c.Execute(@"INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('wpc', @r, @d),@r,@d,@t,'duty',@at,@by,@at,@by)
                         ON CONFLICT(row_id,day) DO UPDATE SET text=excluded.text, source='duty', version=version+1, modified_at=excluded.modified_at, modified_by=excluded.modified_by",
                         new { r = row.Id, d, t = text, at = DateUtil.NowIso(), by = User }, tx);
                     Audit(c, tx, "update", "wp_cells", row.Id, $"Tag {d}", cur?.Text, text, "Übernahme aus Dienstplan");
@@ -295,7 +295,7 @@ public sealed partial class NeosService
             var cur = c.Query<Duty>("SELECT * FROM duties WHERE date=@d AND staff_id=@s", new { d, s = staffId }, tx).ToList();
             foreach (var x in cur.Where(x => !dutyTypeIds.Contains(x.DutyTypeId)))
             {
-                c.Execute("DELETE FROM duties WHERE id=@id", new { x.Id }, tx);
+                c.Execute("DELETE FROM duties WHERE id=@id", new { id = x.Id }, tx);
                 Audit(c, tx, "delete", "duties", x.Id, info: $"{d} staff {staffId} type {x.DutyTypeId}");
             }
             foreach (var t in dutyTypeIds.Distinct().Where(t => cur.All(x => x.DutyTypeId != t)))
@@ -627,7 +627,7 @@ public sealed partial class NeosService
             WHERE (@from IS NULL OR ts >= @from) AND (@to IS NULL OR ts <= @to || ' 23:59:59') AND (@user IS NULL OR user_name=@user)
               AND (@entity IS NULL OR entity=@entity) AND (@action IS NULL OR action=@action)
               AND (@text IS NULL OR neos_contains(COALESCE(field,'') || ' ' || COALESCE(old_value,'') || ' ' || COALESCE(new_value,'') || ' ' || COALESCE(info,''), @text)=1)
-            ORDER BY id DESC LIMIT @max",
+            ORDER BY ts DESC, id DESC LIMIT @max",
             new { from = Text.Clean(f.From), to = Text.Clean(f.To), user = Text.Clean(f.User), entity = Text.Clean(f.Entity), action = Text.Clean(f.Action), text = Text.Clean(f.Text), max = Math.Clamp(f.Max, 1, 100000) }).ToList());
     }
 
@@ -637,17 +637,21 @@ public sealed partial class NeosService
         Need(Perm.AuditView);
         return Read(c =>
         {
-            string prev = ""; long n = 0;
-            foreach (var r in c.Query("SELECT * FROM audit_log ORDER BY id", buffered: false))
+            // Hash-Kette je Client (Knoten): jeder Client verkettet seine eigenen Einträge; replizierte Einträge werden unverändert übernommen
+            var prevBy = new Dictionary<long, string>(); long n = 0;
+            foreach (var r in c.Query("SELECT * FROM audit_log ORDER BY node, id", buffered: false))
             {
                 var d = (IDictionary<string, object?>)r;
                 string? S(string k) => d[k] is null ? null : Convert.ToString(d[k], CultureInfo.InvariantCulture);
-                if ((S("prev_hash") ?? "") != prev) return $"FEHLER: Kettenbruch bei Eintrag {d["id"]} – Protokoll wurde manipuliert oder Einträge entfernt.";
+                var node = Convert.ToInt64(d["node"] ?? 0L);
+                var prev = prevBy.TryGetValue(node, out var pv) ? pv : "";
+                if (node == 0 && prev == "" && (S("prev_hash") ?? "") != "") prev = S("prev_hash")!; // Bestandsdaten vor Migration
+                if ((S("prev_hash") ?? "") != prev) return $"FEHLER: Kettenbruch bei Eintrag {d["id"]} (Client {node}) – Protokoll wurde manipuliert oder Einträge entfernt.";
                 var h = Text.Sha256Hex(string.Join("\u001f", prev, S("ts"), S("user_name"), S("action"), S("entity"), d["entity_id"] is null ? null : Convert.ToInt64(d["entity_id"]), S("field"), S("old_value"), S("new_value"), S("info")));
-                if (h != S("hash")) return $"FEHLER: Prüfsumme von Eintrag {d["id"]} stimmt nicht – Inhalt wurde verändert.";
-                prev = h; n++;
+                if (h != S("hash")) return $"FEHLER: Prüfsumme von Eintrag {d["id"]} (Client {node}) stimmt nicht – Inhalt wurde verändert.";
+                prevBy[node] = h; n++;
             }
-            return $"OK – {n} Einträge, Hash-Kette vollständig und unverändert.";
+            return $"OK – {n} Einträge von {prevBy.Count} Client(s), Hash-Ketten vollständig und unverändert.";
         });
     }
 

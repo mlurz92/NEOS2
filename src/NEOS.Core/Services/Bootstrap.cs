@@ -13,6 +13,8 @@ public static class Bootstrap
         var svc = new NeosService(ctx);
         ctx.Db.Migrate(label => svc.BackupInternalBeforeMigration(label));
         using var c = ctx.Db.Open();
+        NEOS.Core.Sync.ReplSchema.Ensure(c);
+        NEOS.Core.Sync.ReplState.Init(c);
         if (Seed.IsEmpty(c))
         {
             using var tx = c.BeginTransaction(deferred: false);
