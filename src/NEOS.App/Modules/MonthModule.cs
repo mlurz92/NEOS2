@@ -414,7 +414,11 @@ public sealed class MonthModule : ModuleView, IDateNavigable
         await Exporter.ExportGrid(g, "Monatsplanung", $"Termine {_f.RangeText}", true);
     }
 
-    public override void OnPrint() => _ = Exporter.PrintWith($"Monatsplanung {_f.RangeText}", path => CalendarPdf.Write(path, _f, VisibleRange(), _apps, _showConsents.IsChecked == true ? _consents : new(), _showPatients.IsChecked == true, Exporter.Meta($"Monatsplanung {_f.RangeText}")));
+    public override void OnPrint()
+    {
+        var range = VisibleRange(); var cons = _showConsents.IsChecked == true ? _consents : new(); var pats = _showPatients.IsChecked == true; var meta = Exporter.Meta($"Monatsplanung {_f.RangeText}");
+        _ = Exporter.PrintWith($"Monatsplanung {_f.RangeText}", path => CalendarPdf.Write(path, _f, range, _apps, cons, pats, meta));
+    }
 
     public void Step(int dir) => _bar.Step(dir);
     public override void OnNavigateDate(DateOnly date) { _f.Date = date; if (IsBuilt) _bar.SetDate(date); }

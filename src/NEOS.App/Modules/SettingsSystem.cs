@@ -487,7 +487,7 @@ public sealed partial class SettingsModule
         g.LoadPrefs();
         g.RowMuted = r => K(r).Resolved;
         var showResolved = new CheckBox { Content = "Aufgelöste anzeigen", Foreground = Brushes.White };
-        async Task Load() { var l = await Ui.Load(() => Svc.GetSyncConflicts(showResolved.IsChecked == true)); if (l != null) g.SetRows(l); }
+        async Task Load() { var all = showResolved.IsChecked == true; var l = await Ui.Load(() => Svc.GetSyncConflicts(all)); if (l != null) g.SetRows(l); }
         showResolved.IsCheckedChanged += (_, _) => _ = Load();
         async Task Resolve(ReplConflict k)
         {
@@ -502,7 +502,8 @@ public sealed partial class SettingsModule
                     ("Geltender Wert", k.KeptValue), ("Konkurrierender Wert", k.OtherValue), ("Herkunft", Origin(k.OtherOrigin)), ("Zeitstempel", $"geltend {k.KeptHlc} · konkurrierend {k.OtherHlc}"),
                     ("Auflösung", k.Resolved ? $"{k.Resolution} – {k.ResolvedBy}, {k.ResolvedAt}" : "offen")), k.Resolved ? new Control() : note),
                 buttons, 680, Icons.AlertOctagon);
-            if (r is "keep" or "take" && await Ui.Save(() => Svc.ResolveSyncConflict(k.Id, r == "take", note.Text), "Konflikt aufgelöst (wird an alle Clients übertragen)."))
+            var noteText = note.Text;
+            if (r is "keep" or "take" && await Ui.Save(() => Svc.ResolveSyncConflict(k.Id, r == "take", noteText), "Konflikt aufgelöst (wird an alle Clients übertragen)."))
                 await Load();
         }
         foreach (var c in g.Columns.Where(c => c.Key == "more")) c.Click = (r, ctl) => _ = Resolve(K(r));

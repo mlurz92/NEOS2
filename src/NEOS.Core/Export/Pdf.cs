@@ -198,7 +198,7 @@ public static class PdfSections
         using var hdrBg = new SKPaint { Color = SKColor.Parse("#1F5FA8") };
         using var zebra = new SKPaint { Color = SKColor.Parse("#F6F9FC") };
         float lineH = Fs * 1.32f;
-        if (sections.Count == 0 || sections.All(x => x.sheet.Rows.Count == 0))
+        if (sections.Count == 0 || sections.All(x => x.sheet.Rows.Count == 0 && x.sheet.ImagePng == null))
         {
             using var ep = PdfWriter.TextPaint(9, false, "#5B6B82");
             pdf.Canvas.DrawText("Keine Einträge.", pdf.Body.Left + Pad, y + 14, ep);
@@ -207,6 +207,20 @@ public static class PdfSections
         foreach (var (heading, s) in sections)
         {
             float pageW = pdf.Body.Width;
+            if (s.ImagePng != null)
+            {
+                using var img = SKBitmap.Decode(s.ImagePng);
+                if (img == null) continue;
+                float iw = Math.Min(pageW, img.Width / 2f), ih = img.Height * iw / img.Width;
+                float hh = heading != null ? 18 : 0;
+                if (ih > pdf.Body.Height - hh) { ih = pdf.Body.Height - hh; iw = img.Width * ih / img.Height; }
+                if (y > pdf.Body.Top && y + hh + ih > pdf.Body.Bottom) { pdf.FinishPageAndNew(); y = pdf.Body.Top; }
+                if (heading != null) { pdf.Canvas.DrawText(heading, pdf.Body.Left, y + 11, sp); y += hh; }
+                using (var ip = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High })
+                    pdf.Canvas.DrawBitmap(img, new SKRect(pdf.Body.Left, y, pdf.Body.Left + iw, y + ih), ip);
+                y += ih + 12;
+                continue;
+            }
             int n = s.Headers.Count;
             if (n == 0) continue;
             var w = new float[n];

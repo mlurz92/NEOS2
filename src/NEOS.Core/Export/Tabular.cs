@@ -20,6 +20,8 @@ public sealed class Sheet
     public List<double>? ColumnWidths { get; set; }
     public bool Landscape { get; set; } = true;
     public bool WrapText { get; set; }
+    /// <summary>Optionales Bild (PNG, z. B. Diagramm) statt Tabelle – nur für PDF/Druck.</summary>
+    public byte[]? ImagePng { get; set; }
 }
 
 public static class Tabular
@@ -44,7 +46,7 @@ public static class Tabular
     public static void WriteXlsx(string path, IEnumerable<Sheet> sheets)
     {
         using var wb = new XLWorkbook();
-        foreach (var s in sheets)
+        foreach (var s in sheets.Where(x => x.ImagePng == null))
         {
             var name = new string(s.Name.Where(ch => !"[]*?/\\:".Contains(ch)).ToArray());
             var ws = wb.Worksheets.Add(name.Length > 31 ? name[..31] : name.Length == 0 ? "Daten" : name);

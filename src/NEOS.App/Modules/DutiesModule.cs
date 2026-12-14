@@ -912,13 +912,15 @@ public sealed class DutiesModule : ModuleView
     public override void OnPrint()
     {
         var secs = PrintSections();
-        _ = Exporter.PrintWith($"Dienstplan {_period.Text}", path => PdfSections.Write(path, secs, Exporter.Meta($"Dienstplan – {_period.Text}", _periodSub.Text, _view != "day")));
-        _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"Druck {_period.Text}", false));
+        var pmeta = Exporter.Meta($"Dienstplan – {_period.Text}", _periodSub.Text, _view != "day");
+        _ = Exporter.PrintWith($"Dienstplan {_period.Text}", path => PdfSections.Write(path, secs, pmeta));
+        var pt = _period.Text; _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"Druck {pt}", false));
     }
 
     void ExportMenu(Control anchor)
     {
         var name = "Dienstplan_" + _period.Text.Replace(" ", "_").Replace("/", "-").Replace(",", "");
+        var pt2 = _period.Text;
         var m = new ContextMenu();
         var pdf = new MenuItem { Header = "PDF speichern …", Icon = Look.Icon(Icons.FilePdfBox) };
         pdf.Click += async (_, _) =>
@@ -926,7 +928,7 @@ public sealed class DutiesModule : ModuleView
             var path = await Exporter.SaveFile(name, "pdf");
             if (path == null) return;
             var secs = PrintSections();
-            try { await Task.Run(() => PdfSections.Write(path, secs, Exporter.Meta($"Dienstplan – {_period.Text}", _periodSub.Text, _view != "day"))); Toasts.Show("PDF gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{_period.Text} PDF", false)); }
+            try { var meta = Exporter.Meta($"Dienstplan – {_period.Text}", _periodSub.Text, _view != "day"); await Task.Run(() => PdfSections.Write(path, secs, meta)); Toasts.Show("PDF gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{pt2} PDF", false)); }
             catch (Exception ex) { ErrorLog.Write("Dienstplan PDF", ex); Toasts.Show("PDF konnte nicht erstellt werden: " + ex.Message, "error"); }
         };
         var xl = new MenuItem { Header = "Excel-Arbeitsmappe speichern …", Icon = Look.Icon(Icons.FileExcel) };
@@ -935,7 +937,7 @@ public sealed class DutiesModule : ModuleView
             var path = await Exporter.SaveFile(name, "xlsx");
             if (path == null) return;
             var sheets = PrintSections().Select(x => x.Item2).ToList();
-            try { await Task.Run(() => Tabular.WriteXlsx(path, sheets)); Toasts.Show("Excel-Datei gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{_period.Text} XLSX", false)); }
+            try { await Task.Run(() => Tabular.WriteXlsx(path, sheets)); Toasts.Show("Excel-Datei gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{pt2} XLSX", false)); }
             catch (Exception ex) { ErrorLog.Write("Dienstplan XLSX", ex); Toasts.Show("Export fehlgeschlagen: " + ex.Message, "error"); }
         };
         var csv = new MenuItem { Header = "CSV speichern …", Icon = Look.Icon(Icons.FileDelimited) };
@@ -944,7 +946,7 @@ public sealed class DutiesModule : ModuleView
             var path = await Exporter.SaveFile(name, "csv");
             if (path == null) return;
             var sheet = PrintSections()[0].Item2;
-            try { await Task.Run(() => Tabular.WriteCsv(path, sheet)); Toasts.Show("CSV gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{_period.Text} CSV", false)); }
+            try { await Task.Run(() => Tabular.WriteCsv(path, sheet)); Toasts.Show("CSV gespeichert.", "ok"); _ = Ui.Save(() => Svc.LogExport("Dienstplan", $"{pt2} CSV", false)); }
             catch (Exception ex) { ErrorLog.Write("Dienstplan CSV", ex); Toasts.Show("Export fehlgeschlagen: " + ex.Message, "error"); }
         };
         m.ItemsSource = new[] { pdf, xl, csv };

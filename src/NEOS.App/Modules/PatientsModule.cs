@@ -395,7 +395,8 @@ public sealed class PatientsModule : ModuleView
         if (r != "ok") return;
         if (string.IsNullOrWhiteSpace(reason.Text)) { Toasts.Show("Begründung erforderlich.", "warn"); return; }
         var (keep, remove) = keepFirst.IsChecked == true ? (p, other) : (other, p);
-        if (await Ui.Save(() => Svc.MergePatients(keep.Id, remove.Id, reason.Text!.Trim())))
+        var why = reason.Text!.Trim();
+        if (await Ui.Save(() => Svc.MergePatients(keep.Id, remove.Id, why)))
         {
             Toasts.Show("Patienten zusammengeführt.", "ok");
             await LoadList();

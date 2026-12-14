@@ -261,7 +261,8 @@ public sealed class TasksModule : ModuleView
 
     public override async Task Reload()
     {
-        var data = await Ui.Load(() => AppState.Svc.GetTasks(_showArchived.IsChecked == true));
+        var arch = _showArchived.IsChecked == true;
+        var data = await Ui.Load(() => AppState.Svc.GetTasks(arch));
         if (data == null) return;
         _all = data;
         Apply();

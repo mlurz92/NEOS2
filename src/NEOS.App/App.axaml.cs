@@ -7,7 +7,16 @@ namespace NEOS.App;
 
 public partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        // Deutsche Zahlen-/Datumsformate unabhängig von der Systemsprache des Arbeitsplatzes
+        var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = de;
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = de;
+        System.Globalization.CultureInfo.CurrentCulture = de;
+        System.Globalization.CultureInfo.CurrentUICulture = de;
+        AvaloniaXamlLoader.Load(this);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

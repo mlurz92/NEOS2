@@ -81,6 +81,36 @@ foreach (var k in keys)
     WaitT(win.Navigate(k));
     Console.WriteLine($"{k,-14} erneut:        {sw.ElapsedMilliseconds,5} ms");
 }
+// Auswertungen: Abfrage ausführen, Registerkarten und Seiten
+var mods = (Dictionary<string, ModuleView>)typeof(MainWindow).GetField("_modules", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(win)!;
+try
+{
+    WaitT(win.Navigate("analysis"));
+    var an = (NEOS.App.Modules.AnalysisModule)mods["analysis"];
+    an.LoadDefinition(new NEOS.Core.Query.QueryDefinition { DateFrom = "01.01.2020", DateTo = "31.12.2030" });
+    WaitT(an.Run());
+    Shot("20_analysis_results");
+    var tabF = typeof(NEOS.App.Modules.AnalysisModule).GetField("_tab", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    var showTab = typeof(NEOS.App.Modules.AnalysisModule).GetMethod("ShowTab", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    var pageF = typeof(NEOS.App.Modules.AnalysisModule).GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    var showPage = typeof(NEOS.App.Modules.AnalysisModule).GetMethod("ShowPage", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    foreach (var t in new[] { "stats", "charts" }) { tabF.SetValue(an, t); showTab.Invoke(an, null); Shot("21_analysis_tab_" + t); }
+    foreach (var p in new[] { "stats", "saved", "reports" }) { pageF.SetValue(an, p); showPage.Invoke(an, null); Pump(600); Shot("22_analysis_page_" + p); }
+    pageF.SetValue(an, "query"); showPage.Invoke(an, null);
+}
+catch (Exception ex) { errors++; Console.WriteLine("FEHLER Auswertungen: " + ex); }
+// Einstellungen: alle Abschnitte
+try
+{
+    WaitT(win.Navigate("settings"));
+    var st = (NEOS.App.Modules.SettingsModule)mods["settings"];
+    foreach (var sec in new[] { "general", "users", "masterdata", "workareas", "tables", "fields", "material", "weekplan", "duties", "print", "peer", "backup", "audit", "system", "conflicts", "import", "release" })
+    {
+        try { st.OpenSection(sec); Pump(500); Shot("30_settings_" + sec); }
+        catch (Exception ex) { errors++; Console.WriteLine($"FEHLER Einstellungen {sec}: {ex}"); }
+    }
+}
+catch (Exception ex) { errors++; Console.WriteLine("FEHLER Einstellungen: " + ex); }
 // Animationsverlauf beim Wechsel (Einzelbilder)
 var t2 = win.Navigate("overview");
 for (int f = 0; f < 6; f++) { Pump(45); win.CaptureRenderedFrame()?.Save(Path.Combine(outDir, $"anim_{f}.png")); }
