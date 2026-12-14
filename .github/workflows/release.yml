@@ -1,0 +1,49 @@
+name: Windows-Release
+# Baut NEOS auf Windows (x64, self-contained) und veröffentlicht das Release v<Version> mit Installer, portabler ZIP und Prüfsummen.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Test
+        shell: pwsh
+        env:
+          NEOS_TEST_PASSWORD: CI-Test-Lokal-1
+        run: dotnet test tests/NEOS.Tests -c Release
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          New-Item -ItemType Directory dist/publish/NEOS -Force | Out-Null
+          dotnet publish src/NEOS.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist/publish/NEOS
+          Copy-Item docs/Benutzer-und-IT-Hinweise.md dist/publish/NEOS/LIESMICH.md
+          Compress-Archive -Path dist/publish/NEOS -DestinationPath "dist/NEOS_Portable_${v}_win-x64.zip"
+          Compress-Archive -Path dist/publish/NEOS/* -DestinationPath dist/payload.zip
+          dotnet publish tools/NEOS.Setup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none "-p:Payload=$PWD\dist\payload.zip" -o dist/setup
+          Move-Item dist/setup/NEOS-Setup.exe "dist/NEOS-Setup-${v}.exe"
+          Get-ChildItem dist/*.exe, dist/*.zip | Where-Object Name -ne payload.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: NEOS ${{ steps.v.outputs.version }}
+          body_path: .github/release-notes.md
+          files: |
+            dist/NEOS-Setup-*.exe
+            dist/NEOS_Portable_*_win-x64.zip
+            dist/SHA256SUMS.txt
