@@ -17,8 +17,12 @@ public sealed class AppConfig
     /// <summary>Peer-Synchronisation in dieser Instanz zulassen (false = reiner Einzelplatz-/Testbetrieb).</summary>
     public bool PeerEnabled { get; set; } = true;
     public string DataDir { get; set; } = "Data";
-    public bool DemoDataOnFirstStart { get; set; } = true;
-    public bool TestUsersOnFirstStart { get; set; } = true;
+    /// <summary>Nur Test-/Schulungsbestand: fiktive Patienten/Termine beim Erststart erzeugen. Produktivbetrieb: false.</summary>
+    public bool DemoDataOnFirstStart { get; set; }
+    /// <summary>Nur Test-/Schulungsbestand: fiktive Mitarbeiter und Testbenutzer anlegen. Produktivbetrieb: false.</summary>
+    public bool TestUsersOnFirstStart { get; set; }
+    /// <summary>Ersteinrichtung (Betriebsart) wurde auf diesem Gerät abgeschlossen.</summary>
+    public bool SetupDone { get; set; }
 
     public string EffectivePeerName => string.IsNullOrWhiteSpace(PeerName) ? Environment.MachineName : PeerName!.Trim();
     public static string BaseDirectory => AppContext.BaseDirectory;

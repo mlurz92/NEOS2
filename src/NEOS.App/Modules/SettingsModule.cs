@@ -128,9 +128,19 @@ public sealed partial class SettingsModule : ModuleView
     {
         Background = Look.B(warn ? "#FFF4E0" : "#EEF5FD"), BorderBrush = Look.B(warn ? "#F0C987" : "#C9DCF3"), BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9), Margin = new Thickness(0, 0, 0, 10),
-        Child = Look.H(10, Look.Icon(warn ? Icons.Alert : Icons.InformationOutline, 16, Look.B(warn ? "#B86E00" : "#1F5FA8")),
-            new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, MaxWidth = 900 }),
+        Child = InfoBody(text, warn),
     };
+
+    static Control InfoBody(string text, bool warn)
+    {
+        var icon = Look.Icon(warn ? Icons.Alert : Icons.InformationOutline, 16, Look.B(warn ? "#B86E00" : "#1F5FA8"));
+        icon.Margin = new Thickness(0, 1, 10, 0); icon.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(icon, Dock.Left);
+        var dp = new DockPanel { LastChildFill = true };
+        dp.Children.Add(icon);
+        dp.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Left });
+        return dp;
+    }
 
     static Control Scroll(params Control[] items) => new ScrollViewer { Content = Look.V(12, items), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 
@@ -212,8 +222,8 @@ public sealed partial class SettingsModule : ModuleView
         var mode = Md.Setting("data_mode", "test");
         var modeInfo = Info(mode == "test"
             ? "TESTBETRIEB: Bis zur erfolgreichen Sicherheitsprüfung und schriftlichen Freigabe durch die Klinik-IT dürfen ausschließlich fiktive Patientendaten verwendet werden. Test- und Produktivdatenbestände sind vollständig getrennt zu halten (eigene Datenordner)."
-            : "PRODUKTIVBETRIEB: Nur auf durch die Klinik-IT freigegebenen Systemen.", mode == "test");
-        var modeRow = SettingRow("data_mode", "Datenbestand", "test", "choice", new[] { ("test", "Testbetrieb – nur fiktive Daten"), ("prod", "Produktivbetrieb (nach Freigabe)") },
+            : "PRODUKTIVBETRIEB: Betrieb im Kliniknetz durch die Klinik-IT freigegeben. Test-/Schulungsbestände nur in getrennten Programm-/Datenordnern führen.", mode == "test");
+        var modeRow = SettingRow("data_mode", "Datenbestand", "test", "choice", new[] { ("test", "Testbetrieb – nur fiktive Daten"), ("prod", "Produktivbetrieb (Kliniknetz, freigegeben)") },
             hint: "Kennzeichnung in Statuszeile, Ausdrucken und Exporten. Die Umstellung wird protokolliert.");
         var local = new CheckBox { Content = "Sanfte Animationen beim Modulwechsel (nur dieser Benutzer)", IsChecked = Prefs.Get("ui.animations") != "0" };
         local.IsCheckedChanged += (_, _) => { Prefs.Set("ui.animations", local.IsChecked == true ? "1" : "0"); Anim.Enabled = local.IsChecked == true; };

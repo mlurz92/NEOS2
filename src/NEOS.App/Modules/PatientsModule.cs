@@ -22,7 +22,6 @@ public sealed class PatientsModule : ModuleView
     Border _detailHost = null!;
     long? _selected;
     string _detailTab = "apps";
-    SheetGrid? _apps, _mats, _cases;
     Patient? _p;
     int _loadSeq;
 

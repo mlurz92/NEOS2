@@ -210,9 +210,11 @@ public static class Seed
         c.Execute("UPDATE custom_fields SET min_value=0, max_value=10 WHERE name='ASPECTS'", transaction: tx);
         c.Execute("UPDATE custom_fields SET min_value=1, max_value=20 WHERE name='Anzahl Thrombektomieversuche'", transaction: tx);
 
-        // Mitarbeiter (fiktiv)
+        // Mitarbeiter (fiktiv – nur im Test-/Schulungsbestand; im Produktivbetrieb pflegt die Klinik ihr Personal selbst)
         void St(string name, string first, string title, string sc, string fn, int so)
             => c.Execute("INSERT INTO staff(name,first_name,title,short_code,function,sort_order,created_at,created_by) VALUES(@name,@first,@title,@sc,@fn,@so,@now,'system')", new { name, first, title, sc, fn, so, now }, tx);
+        if (withTestUsers)
+        {
         St("Meier", "Anna", "Dr.", "Dr. M.", "Oberärztin", 10);
         St("König", "Lukas", "Dr.", "Dr. K.", "Leitender Oberarzt", 20);
         St("Lindner", "Sophie", "Dr.", "Dr. L.", "Oberärztin", 30);
@@ -223,6 +225,7 @@ public static class Seed
         St("Thiele", "Paul", "Dr.", "Dr. T.", "Facharzt", 80);
         St("MTRA-Team", "", "", "MTA", "MTRA", 90);
         St("Pflege-Team", "", "", "PF", "Pflege", 100);
+        }
 
         // Wochenplan-Standardvorlage gemäß Pflichtenheft 15.3
         var tid = c.ExecuteScalar<long>("INSERT INTO wp_templates(name,is_default,created_at,created_by) VALUES('Standard Neuroradiologie',1,@now,'system'); SELECT last_insert_rowid();", new { now }, tx);
@@ -263,7 +266,7 @@ public static class Seed
                      ("default_view", "overview"), ("work_start", "07:00"), ("work_end", "17:00"), ("font_scale", "1.0"),
                      ("autolock_minutes", "30"), ("backup_auto", "1"), ("backup_interval_hours", "24"), ("backup_time", "12:30"), ("backup_keep", "30"),
                      ("backup_dir", ""), ("paper", "A4"), ("csv_separator", ";"), ("print_logo", "1"), ("windows_login", "1"),
-                     ("default_duration", "30"), ("poll_seconds", "3"), ("data_mode", "test"),
+                     ("default_duration", "30"), ("poll_seconds", "3"), ("data_mode", withTestUsers ? "test" : "prod"),
                  })
             c.Execute("INSERT INTO settings(key,value,modified_by,modified_at) VALUES(@k,@v,'system',@now)", new { k, v, now }, tx);
 

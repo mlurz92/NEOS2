@@ -64,20 +64,23 @@ public sealed partial class SettingsModule
         var st = node?.Status();
 
         // ---------- Dieses Gerät
+        var (pcName, fqdn, ipList) = PeerNode.LocalIdentity();
         var device = KeyValue(
             ("Bezeichnung dieses Clients", cfg.EffectivePeerName),
-            ("Rechnername", Environment.MachineName),
+            ("PC-Name", pcName),
+            ("Vollqualifizierter Name", fqdn),
+            ("IPv4-Adresse(n)", ipList),
             ("Port für eingehende Verbindungen", cfg.PeerPort.ToString()),
             ("Geräte-Fingerabdruck (SHA-256)", Certificates.Pretty(fp)),
             ("Client-ID (Knotennummer)", ReplState.Node.ToString(CultureInfo.InvariantCulture)),
-            ("NEOS-Netzkennung", net ?? "– (kein Peer-Netz eingerichtet: Einzelplatz-/Testbetrieb)"),
+            ("NEOS-Netzkennung", net ?? "– (noch kein Peer-Netz eingerichtet: Einzelplatzbetrieb)"),
             ("Lokale Datenbank", Path.Combine(AppConfig.DataDirectory, "neos.db")),
             ("Status", MainWindow.PeerStatusText()));
         var devBtns = Look.H(8,
             Look.Btn("Fingerabdruck kopieren", Icons.ContentCopy, "secondary", async () =>
             {
                 var top = TopLevel.GetTopLevel(this);
-                if (top?.Clipboard != null) { await top.Clipboard.SetTextAsync($"{cfg.EffectivePeerName}\t{Environment.MachineName}\t{cfg.PeerPort}\t{Certificates.Pretty(fp)}"); Toasts.Show("Bezeichnung, Rechnername, Port und Fingerabdruck kopiert.", "ok"); }
+                if (top?.Clipboard != null) { await top.Clipboard.SetTextAsync($"Bezeichnung: {cfg.EffectivePeerName}\nPC-Name: {pcName}\nPort: {cfg.PeerPort}\nFingerabdruck: {Certificates.Pretty(fp)}"); Toasts.Show("Bezeichnung, PC-Name, Port und Fingerabdruck kopiert.", "ok"); }
             }),
             Look.Btn("Gerätename/Port ändern …", Icons.Pencil, "secondary", async () => { await DeviceDialog(); }));
 
@@ -122,7 +125,7 @@ public sealed partial class SettingsModule
         var local = st?.LocalSeq ?? 0;
         g.Columns.Add(new SheetColumn { Key = "enabled", Header = "Freigegeben", Width = 84, Kind = CellKind.Bool, Editable = _ => Admin, Get = r => Pi(r).Enabled ? "ja" : "nein", Set = (r, v) => SetPeerEnabled(Pi(r), v == "ja") });
         g.Columns.Add(new SheetColumn { Key = "name", Header = "Client", Width = 150, Bold = true, Editable = _ => Admin, Get = r => Pi(r).Name, Set = (r, v) => UpdatePeer(Pi(r), "name", v) });
-        g.Columns.Add(new SheetColumn { Key = "host", Header = "Rechner / Adresse", Width = 150, Editable = _ => Admin, Get = r => Pi(r).Host, Set = (r, v) => UpdatePeer(Pi(r), "host", v) });
+        g.Columns.Add(new SheetColumn { Key = "host", Header = "PC-Name / Adresse", Width = 170, Editable = _ => Admin, Get = r => Pi(r).Host, Set = (r, v) => UpdatePeer(Pi(r), "host", v) });
         g.Columns.Add(new SheetColumn { Key = "port", Header = "Port", Width = 60, Kind = CellKind.Number, Editable = _ => Admin, Get = r => Pi(r).Port.ToString(), Set = (r, v) => int.TryParse(v, out var pt) && pt is > 0 and < 65536 ? UpdatePeer(Pi(r), "port", pt) : Fail("Ungültiger Port.") });
         g.Columns.Add(new SheetColumn { Key = "fp", Header = "Fingerabdruck", Width = 150, Get = r => Pi(r).Fingerprint.Length >= 16 ? Certificates.Pretty(Pi(r).Fingerprint)[..23] + " …" : Pi(r).Fingerprint, Tooltip = r => Certificates.Pretty(Pi(r).Fingerprint) });
         g.Columns.Add(new SheetColumn
@@ -148,6 +151,8 @@ public sealed partial class SettingsModule
         g.RowOpen = r => _ = PeerActions(Pi(r));
         var add = Look.Btn("Client eintragen", Icons.AccountPlus, "header", async () => await AddPeerDialog());
         add.IsVisible = Admin;
+        var bulk = Look.Btn("Mehrere PCs eintragen", Icons.LanConnect, "header", async () => await BulkPeerDialog(peers));
+        bulk.IsVisible = Admin;
         var syncNow = Look.Btn("Jetzt abgleichen", Icons.Refresh, "header", async () =>
         {
             if (AppState.Peer == null) { Toasts.Show("Peer-Synchronisation ist in dieser Instanz deaktiviert oder nicht gestartet.", "warn"); return; }
@@ -159,11 +164,12 @@ public sealed partial class SettingsModule
         var testAll = Look.Btn("Alle prüfen", Icons.CheckAll, "header", async () =>
         {
             if (AppState.Peer == null) { Toasts.Show("Peer-Synchronisation nicht gestartet.", "warn"); return; }
-            var sb = new StringBuilder();
-            foreach (var p in peers) sb.AppendLine($"{p.Name} ({p.Host}:{p.Port}): {(p.Enabled ? await AppState.Peer.Test(p) : "gesperrt – keine Prüfung")}");
-            await Dialogs.Message("Prüfung der eingetragenen Clients", sb.ToString().TrimEnd(), Icons.CheckAll);
+            Toasts.Show($"{peers.Count} Client(s) werden parallel geprüft …", "info", 2000);
+            var node = AppState.Peer;
+            var res = await Task.WhenAll(peers.Select(async p => $"{p.Name} ({p.Host}:{p.Port}): {(p.Enabled ? await node.Test(p) : "gesperrt – keine Prüfung")}"));
+            await Dialogs.Message("Prüfung der eingetragenen Clients", string.Join("\n\n", res), Icons.CheckAll);
         });
-        content.Add(Group($"Eingetragene Clients ({peers.Count(p => p.Enabled)} freigegeben)", Icons.LanConnect, g, Look.H(8, testAll, syncNow, add)));
+        content.Add(Group($"Eingetragene Clients ({peers.Count(p => p.Enabled)} freigegeben)", Icons.LanConnect, g, Look.H(8, testAll, syncNow, bulk, add)));
 
         // ---------- Status
         if (st != null)
@@ -200,6 +206,7 @@ public sealed partial class SettingsModule
         if (!Admin) return false;
         if (value is string s && s.Trim().Length == 0) return await Fail("Wert erforderlich.");
         var col = field switch { "name" => "name", "host" => "host", "port" => "port", _ => throw new ArgumentException(field) };
+        if (field == "host") { try { value = PeerNode.NormalizeHost((string)value); } catch (ArgumentException ex) { return await Fail(ex.Message); } }
         using (var c = AppState.LocalContext!.Db.Open())
             c.Execute($"UPDATE repl_peers SET {col}=@v, last_error=NULL WHERE id=@id", new { v = value is string t ? t.Trim() : value, id = p.Id });
         await Ui.Save(() => Svc.LogPeerChange("peer_update", $"Client {p.Name}: {field} → {value}"));
@@ -230,24 +237,38 @@ public sealed partial class SettingsModule
 
     async Task AddPeerDialog()
     {
-        var name = new TextBox { Watermark = "Bezeichnung, z. B. Angio-Arbeitsplatz 2" };
-        var host = new TextBox { Watermark = "Rechnername oder IP-Adresse im Kliniknetz" };
-        var port = new TextBox { Text = "47120" };
+        var name = new TextBox { Watermark = "Bezeichnung, z. B. Angio-Arbeitsplatz 2 (leer = PC-Name)" };
+        var host = new TextBox { Watermark = "PC-Name, z. B. NR-ARZT-01 (oder IP-Adresse)" };
+        var port = new TextBox { Text = AppConfig.Current.PeerPort.ToString() };
         var fp = new TextBox { Watermark = "SHA-256-Fingerabdruck (64 Hex-Zeichen, Anzeige am anderen Client)", TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily(Mono) };
-        var probe = Look.Btn("Fingerabdruck abrufen (zum Vergleich)", Icons.Magnify, "secondary", async () =>
+        var result = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.MutedBrush };
+        var probe = Look.Btn("PC-Name prüfen und Fingerabdruck abrufen", Icons.Magnify, "secondary", async () =>
         {
             if (!int.TryParse(port.Text, out var p)) { Toasts.Show("Ungültiger Port.", "warn"); return; }
-            try { var got = await PeerNode.Probe((host.Text ?? "").Trim(), p); fp.Text = Certificates.Pretty(got); Toasts.Show("Abgerufen – UNBEDINGT mit der Anzeige am anderen Client vergleichen!", "warn", 6000); }
-            catch (Exception ex) { Toasts.Show("Nicht erreichbar: " + ex.Message, "error"); }
+            string h;
+            try { h = PeerNode.NormalizeHost(host.Text); host.Text = h; } catch (ArgumentException ex) { result.Text = ex.Message; return; }
+            result.Text = $"Löse „{h}“ auf …";
+            try
+            {
+                var ips = await PeerNode.Resolve(h);
+                result.Text = $"{h} → {string.Join(", ", ips.Select(a => a.ToString()))} · Verbindung auf Port {p} …";
+                var got = await PeerNode.Probe(h, p);
+                fp.Text = Certificates.Pretty(got);
+                result.Text = $"✓ {h} → {string.Join(", ", ips.Select(a => a.ToString()))} · NEOS antwortet auf Port {p}. Fingerabdruck UNBEDINGT mit der Anzeige am Rechner {h} vergleichen!";
+                if (string.IsNullOrWhiteSpace(name.Text)) name.Text = h;
+            }
+            catch (PeerAddressException ex) { result.Text = "✗ " + ex.Message; }
+            catch (Exception ex) { result.Text = $"✗ {h} ist auflösbar, aber NEOS antwortet nicht auf Port {p} ({ex.Message}). NEOS dort geöffnet? Firewall-Freigabe für Port {p}?"; }
         });
-        var r = await Dialogs.Show("Client eintragen", Look.V(10, Look.Labeled("Bezeichnung", name), Look.Labeled("Rechner / Adresse", host), Look.Labeled("Port", port), Look.Labeled("Geräte-Fingerabdruck", fp), probe,
-                Info("Der Fingerabdruck identifiziert das Gerät kryptografisch. Die Kenntnis von Adresse oder Rechnername allein genügt nicht. Tragen Sie DIESEN Client umgekehrt auch auf dem anderen Client ein (gegenseitige Registrierung).")),
+        var r = await Dialogs.Show("Client eintragen", Look.V(10, Look.Labeled("PC-Name / Adresse", host), Look.Labeled("Port", port), probe, result, Look.Labeled("Geräte-Fingerabdruck", fp), Look.Labeled("Bezeichnung", name),
+                Info("Der Fingerabdruck identifiziert das Gerät kryptografisch. Die Kenntnis von PC-Name oder Adresse allein genügt nicht. Tragen Sie DIESEN Client umgekehrt auch auf dem anderen Client ein (gegenseitige Registrierung).")),
             new[] { ("cancel", "Abbrechen", "secondary"), ("ok", "Eintragen", "primary") }, 600, Icons.AccountPlus);
         if (r != "ok") return;
         if (!int.TryParse(port.Text, out var pp) || pp < 1 || pp > 65535) { Toasts.Show("Ungültiger Port.", "warn"); return; }
         var info = new PeerInfo { Name = (name.Text ?? "").Trim(), Host = (host.Text ?? "").Trim(), Port = pp, Fingerprint = fp.Text ?? "" };
         try
         {
+            info.Host = PeerNode.NormalizeHost(info.Host);
             using (var c = AppState.LocalContext!.Db.Open()) PeerNode.AddPeer(c, info, AppState.Session.Username);
             await Ui.Save(() => Svc.LogPeerChange("peer_add", $"Client {info.Name} ({info.Host}:{info.Port}, {Certificates.Pretty(PeerNode.NormalizeFp(info.Fingerprint))}) eingetragen"));
             Toasts.Show("Client eingetragen. Abgleich startet, sobald der Client erreichbar und dieser Client dort ebenfalls eingetragen ist.", "ok");
@@ -257,9 +278,87 @@ public sealed partial class SettingsModule
         OpenSection("peer");
     }
 
+    /// <summary>
+    /// Mehrere Rechner per PC-Name eintragen: Namen auflösen, NEOS-Erreichbarkeit prüfen und Fingerabdrücke abrufen (parallel).
+    /// Eingetragen werden nur ausdrücklich bestätigte Rechner – die Fingerabdrücke sind mit der Anzeige am jeweiligen Rechner zu vergleichen.
+    /// </summary>
+    async Task BulkPeerDialog(List<PeerInfo> existing)
+    {
+        var list = new TextBox { AcceptsReturn = true, Height = 130, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily(Mono),
+            Watermark = "Ein PC-Name je Zeile (oder durch Komma/Leerzeichen getrennt), z. B.\nNR-ARZT-01\nNR-ARZT-02\nNR-ANGIO-01" };
+        var port = new TextBox { Text = AppConfig.Current.PeerPort.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
+        var rows = new StackPanel { Spacing = 6 };
+        var found = new List<(CheckBox cb, string host, string fp)>();
+        var check = Look.Btn("PC-Namen prüfen", Icons.Magnify, "primary", async () => { });
+        check.Click += async (_, _) =>
+        {
+            if (!int.TryParse(port.Text, out var p) || p < 1 || p > 65535) { Toasts.Show("Ungültiger Port.", "warn"); return; }
+            var names = (list.Text ?? "").Split(new[] { '\n', '\r', ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (names.Count == 0) { Toasts.Show("Bitte mindestens einen PC-Namen angeben.", "warn"); return; }
+            rows.Children.Clear(); found.Clear();
+            rows.Children.Add(new TextBlock { Text = $"{names.Count} Rechner werden geprüft …", Foreground = Look.MutedBrush });
+            check.IsEnabled = false;
+            var res = await Task.WhenAll(names.Select(async raw =>
+            {
+                string h;
+                try { h = PeerNode.NormalizeHost(raw); } catch (ArgumentException ex) { return (raw, (string?)null, ex.Message, ""); }
+                if (h.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return (h, null, "dieser Rechner selbst", "");
+                if (existing.Any(e => e.Host.Equals(h, StringComparison.OrdinalIgnoreCase))) return (h, null, "bereits eingetragen", "");
+                string ips = "";
+                try
+                {
+                    ips = string.Join(", ", (await PeerNode.Resolve(h)).Select(a => a.ToString()));
+                    var got = await PeerNode.Probe(h, p);
+                    if (existing.Any(e => e.Fingerprint == got)) return (h, null, $"{ips} · Gerät bereits unter anderem Namen eingetragen", ips);
+                    return (h, got, "", ips);
+                }
+                catch (PeerAddressException) { return (h, null, "PC-Name nicht auflösbar (DNS)", ips); }
+                catch (Exception) { return (h, null, $"{ips} · NEOS antwortet nicht auf Port {p} (nicht geöffnet / Firewall)", ips); }
+            }));
+            check.IsEnabled = true;
+            rows.Children.Clear();
+            foreach (var (h, got, err, ips) in res)
+            {
+                if (got != null)
+                {
+                    var cb = new CheckBox { IsChecked = false, Content = Look.V(1,
+                        new TextBlock { Text = $"{h}   ({ips})", FontWeight = FontWeight.SemiBold },
+                        new SelectableTextBlock { Text = Certificates.Pretty(got), FontFamily = new FontFamily(Mono), FontSize = 11.5 }) };
+                    found.Add((cb, h, got));
+                    rows.Children.Add(cb);
+                }
+                else rows.Children.Add(new TextBlock { Text = $"✗ {h}: {err}", Foreground = Look.B("#B3261E"), TextWrapping = TextWrapping.Wrap });
+            }
+            if (found.Count > 0) rows.Children.Insert(0, Info("Bitte jeden Fingerabdruck mit der Anzeige am jeweiligen Rechner vergleichen (Einstellungen › Datenbank und Peer-Synchronisation › Dieses Gerät) und erst dann anhaken.", true));
+        };
+        var r = await Dialogs.Show("Mehrere PCs eintragen", Look.V(10,
+                Info("Die Klinik-IT hat den Betrieb im Kliniknetz freigegeben. Rechner werden über ihren Windows-PC-Namen angesprochen; die Namensauflösung erfolgt über das Kliniknetz (DNS). Auf jedem Rechner muss NEOS geöffnet und der Port freigegeben sein."),
+                Look.Labeled("PC-Namen", list), Look.H(10, Look.Labeled("Port", port), check),
+                new ScrollViewer { MaxHeight = 300, Content = rows }),
+            new[] { ("cancel", "Abbrechen", "secondary"), ("ok", "Angehakte eintragen", "primary") }, 680, Icons.LanConnect);
+        if (r != "ok") return;
+        var sel = found.Where(f => f.cb.IsChecked == true).ToList();
+        if (sel.Count == 0) { Toasts.Show("Kein Rechner angehakt – nichts eingetragen.", "info"); return; }
+        int.TryParse(port.Text, out var pp);
+        int ok = 0;
+        foreach (var (_, h, got) in sel)
+        {
+            try
+            {
+                using (var c = AppState.LocalContext!.Db.Open()) PeerNode.AddPeer(c, new PeerInfo { Name = h, Host = h, Port = pp, Fingerprint = got }, AppState.Session.Username);
+                await Ui.Save(() => Svc.LogPeerChange("peer_add", $"Client {h} ({h}:{pp}, {Certificates.Pretty(got)}) eingetragen (Sammeleintragung)"));
+                ok++;
+            }
+            catch (ArgumentException ex) { Toasts.Show($"{h}: {ex.Message}", "warn"); }
+        }
+        Toasts.Show($"{ok} Rechner eingetragen. Diesen Rechner ({Environment.MachineName}) bitte auch dort eintragen.", "ok", 6000);
+        AppState.Peer?.Kick();
+        OpenSection("peer");
+    }
+
     async Task JoinDialog()
     {
-        var host = new TextBox { Watermark = "Rechnername oder IP-Adresse eines teilnehmenden Clients" };
+        var host = new TextBox { Watermark = "PC-Name eines teilnehmenden Clients, z. B. NR-ARZT-01 (oder IP-Adresse)" };
         var port = new TextBox { Text = "47120" };
         var fp = new TextBox { Watermark = "Fingerabdruck dieses Clients (Anzeige dort unter Einstellungen › Datenbank und Peer-Synchronisation)", TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily(Mono) };
         var name = new TextBox { Watermark = "Bezeichnung des Clients" };
@@ -271,11 +370,13 @@ public sealed partial class SettingsModule
         });
         var r = await Dialogs.Show("Einem NEOS-Netz beitreten", Look.V(10,
                 Info("Voraussetzung: Dieser Client ist auf dem gewählten Client bereits eingetragen und freigegeben. Der bisherige lokale Datenbestand dieses Clients wird gesichert (Ordner Backups) und durch eine vollständige, geprüfte Kopie des Netzes ersetzt. Danach wird NEOS neu geöffnet.", true),
-                Look.Labeled("Rechner / Adresse", host), Look.Labeled("Port", port), Look.Labeled("Fingerabdruck", fp), probe, Look.Labeled("Bezeichnung", name)),
+                Look.Labeled("PC-Name / Adresse", host), Look.Labeled("Port", port), Look.Labeled("Fingerabdruck", fp), probe, Look.Labeled("Bezeichnung", name)),
             new[] { ("cancel", "Abbrechen", "secondary"), ("ok", "Vollständige Kopie übernehmen", "primary") }, 620, Icons.AccountPlus);
         if (r != "ok") return;
         if (!int.TryParse(port.Text, out var pp)) { Toasts.Show("Ungültiger Port.", "warn"); return; }
-        var h = (host.Text ?? "").Trim(); var f = PeerNode.NormalizeFp(fp.Text ?? "");
+        string h;
+        try { h = PeerNode.NormalizeHost(host.Text); } catch (ArgumentException ex) { Toasts.Show(ex.Message, "warn"); return; }
+        var f = PeerNode.NormalizeFp(fp.Text ?? "");
         if (f.Length != 64) { Toasts.Show("Der Fingerabdruck muss 64 Hexadezimalzeichen umfassen.", "warn"); return; }
         var ctx = AppState.LocalContext!;
         Toasts.Show("Vollständige Kopie wird übertragen …", "info", 3000);
@@ -436,7 +537,7 @@ public sealed partial class SettingsModule
                 ("NEOS-Version", typeof(MainWindow).Assembly.GetName().Version?.ToString(3)),
                 ("Datenbankschema", $"Version {s.SchemaVersion}"),
                 ("Peer-Protokoll", $"Version {PeerNode.ProtocolVersion}"),
-                ("Betriebsart", AppState.Peer != null ? "Dezentraler Peer-Betrieb" : "Einzelplatz-/Testbetrieb"),
+                ("Betriebsart", AppState.Peer != null ? "Dezentraler Peer-Betrieb" : "Einzelplatzbetrieb"),
                 ("Datenbankdatei", s.DatabasePath),
                 ("Datenbankgröße", $"{s.DatabaseSize / 1024d / 1024d:N1} MB"),
                 ("Letzte Sicherung", s.LastBackup ?? "keine"),
@@ -590,7 +691,7 @@ public sealed partial class SettingsModule
             result.Text = $"Import abgeschlossen: {ok} angelegt, {skip} übersprungen, {err} fehlerhaft. Alle Anlagen sind protokolliert und werden synchronisiert.";
         });
         return Scroll(
-            Info("Stammdaten können aus CSV-Dateien oder per Kopieren aus Excel übernommen werden. Patientendaten werden nicht massenhaft importiert (Datenschutz; bis zur Freigabe ausschließlich fiktive Daten)."),
+            Info("Stammdaten können aus CSV-Dateien oder per Kopieren aus Excel übernommen werden. Patientendaten werden nicht massenhaft importiert (Datenschutz: Patienten werden im Arbeitsablauf erfasst, nicht per Massenimport)."),
             Group("Stammdatenimport", Icons.TrayArrowDown, new Border { Padding = new Thickness(14), Child = Look.V(10, Look.Labeled("Zieltabelle", target), input, Look.H(8, load, run), result) }),
             Group("Migration in den Peer-Betrieb", Icons.LanConnect, new Border
             {
@@ -621,8 +722,9 @@ public sealed partial class SettingsModule
                 Child = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap, FontSize = 12.5,
-                    Text = "Die Peer-Architektur wurde von der Klinik-IT freigegeben. Ein Produktivbetrieb mit realen Patientendaten setzt zusätzlich die erfolgreiche Sicherheitsprüfung, die schriftliche Freigabe der zuständigen Klinik-IT " +
-                           "sowie die fachliche Abnahme voraus (Pflichtenheft Abschnitte 33–46). Bis dahin ausschließlich fiktive Testdaten verwenden.",
+                    Text = "Die dezentrale Peer-Architektur und der Betrieb im klinikeigenen Netzwerk sind durch die Klinik-IT freigegeben. Clients kommunizieren ausschließlich direkt untereinander über ihre PC-Namen " +
+                           "(TLS 1.2/1.3, gegenseitige Geräteauthentifizierung per Fingerabdruck), ohne Server, Cloud oder Internet. Schulungs- und Testbestände mit fiktiven Daten werden in getrennten Programm-/Datenordnern geführt " +
+                           "und sind in Statuszeile, Ausdrucken und Exporten gekennzeichnet.",
                 },
             }),
             Group("Aktualisierung", Icons.TrayArrowDown, new Border

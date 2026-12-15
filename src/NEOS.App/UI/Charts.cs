@@ -42,7 +42,7 @@ public sealed class ChartView : Control
     static FormattedText Ft(string s, double size, IBrush br, bool bold = false) =>
         new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, bold ? TfB : Tf, size, br);
 
-    static string Clip(string s, double size, double maxW)
+    static string ClipText(string s, double size, double maxW)
     {
         if (Ft(s, size, TextBr).Width <= maxW) return s;
         while (s.Length > 1 && Ft(s + "…", size, TextBr).Width > maxW) s = s[..^1];
@@ -75,7 +75,7 @@ public sealed class ChartView : Control
         double top = 6;
         if (!string.IsNullOrEmpty(Title)) { ctx.DrawText(Ft(Title, 13, TextBr, true), new Point(10, 6)); top = 30; }
         double bottom = b.Height - 6;
-        if (!string.IsNullOrEmpty(Footer)) { var ft = Ft(Clip(Footer, 10.5, b.Width - 20), 10.5, MutedBr); bottom -= 16; ctx.DrawText(ft, new Point(10, bottom + 2)); }
+        if (!string.IsNullOrEmpty(Footer)) { var ft = Ft(ClipText(Footer, 10.5, b.Width - 20), 10.5, MutedBr); bottom -= 16; ctx.DrawText(ft, new Point(10, bottom + 2)); }
         var area = new Rect(10, top, Math.Max(10, b.Width - 20), Math.Max(10, bottom - top));
         bool empty = Kind == ChartKind.Box ? Boxes.All(x => x.d.N == 0) : Items.Count == 0 || Items.All(i => i.value == 0) && Series.Count == 0;
         if (empty)
@@ -133,7 +133,7 @@ public sealed class ChartView : Control
                 ctx.FillRectangle(brush, new Rect(cx - bw / 2, plot.Bottom - h, bw, h), hist ? 0 : 3);
                 if (slot > 22 && v > 0) { var t = Ft(F(v), 10, TextBr); ctx.DrawText(t, new Point(cx - t.Width / 2, plot.Bottom - h - t.Height - 1)); }
             }
-            if (i % step == 0) { var lt = Ft(Clip(label, 10, slot * step - 2), 10, MutedBr); ctx.DrawText(lt, new Point(cx - lt.Width / 2, plot.Bottom + 4)); }
+            if (i % step == 0) { var lt = Ft(ClipText(label, 10, slot * step - 2), 10, MutedBr); ctx.DrawText(lt, new Point(cx - lt.Width / 2, plot.Bottom + 4)); }
         }
         if (line)
             for (int i = 0; i < n; i++)
@@ -155,7 +155,7 @@ public sealed class ChartView : Control
         for (int s = 0; s < Series.Count; s++)
         {
             ctx.FillRectangle(Br(Palette[s % Palette.Length]), new Rect(lx, area.Top + 4, 10, 10), 2);
-            var t = Ft(Clip(Series[s].series, 10.5, 140), 10.5, TextBr); ctx.DrawText(t, new Point(lx + 14, area.Top + 1)); lx += t.Width + 28;
+            var t = Ft(ClipText(Series[s].series, 10.5, 140), 10.5, TextBr); ctx.DrawText(t, new Point(lx + 14, area.Top + 1)); lx += t.Width + 28;
         }
         YAxis(ctx, plot, max);
         var slot = plot.Width / cats.Count;
@@ -169,7 +169,7 @@ public sealed class ChartView : Control
                     var h = plot.Height * v / max;
                     ctx.FillRectangle(Br(Palette[s % Palette.Length]), new Rect(x0 + s * bw, plot.Bottom - h, bw - 1, h), 2);
                 }
-            var lt = Ft(Clip(cats[c], 10, slot - 2), 10, MutedBr); ctx.DrawText(lt, new Point(plot.Left + slot * c + slot / 2 - lt.Width / 2, plot.Bottom + 4));
+            var lt = Ft(ClipText(cats[c], 10, slot - 2), 10, MutedBr); ctx.DrawText(lt, new Point(plot.Left + slot * c + slot / 2 - lt.Width / 2, plot.Bottom + 4));
         }
     }
 
@@ -185,7 +185,7 @@ public sealed class ChartView : Control
             var y = plot.Top + rowH * i;
             var w = plot.Width * 0.85 * d[i].value / max;
             ctx.FillRectangle(Br(Palette[i % Palette.Length]), new Rect(plot.Left, y + rowH * 0.18, w, rowH * 0.64), 3);
-            var lt = Ft(Clip(d[i].label, 11, labelW - 8), 11, TextBr); ctx.DrawText(lt, new Point(plot.Left - lt.Width - 6, y + (rowH - lt.Height) / 2));
+            var lt = Ft(ClipText(d[i].label, 11, labelW - 8), 11, TextBr); ctx.DrawText(lt, new Point(plot.Left - lt.Width - 6, y + (rowH - lt.Height) / 2));
             var vt = Ft(F(d[i].value), 10.5, TextBr); ctx.DrawText(vt, new Point(plot.Left + w + 4, y + (rowH - vt.Height) / 2));
         }
         ctx.DrawLine(AxisPen, new Point(plot.Left, plot.Top), new Point(plot.Left, plot.Top + rowH * d.Count));
@@ -231,7 +231,7 @@ public sealed class ChartView : Control
             ctx.FillRectangle(Br(Palette[i % Palette.Length]), new Rect(lx, y + rowH / 2 - 5, 10, 10), 2);
             var pct = (100 * d[i].value / total).ToString("0", CultureInfo.InvariantCulture) + " %";
             var pt = Ft(pct, 10.5, TextBr); ctx.DrawText(pt, new Point(area.Right - pt.Width, y + (rowH - pt.Height) / 2));
-            var lt = Ft(Clip(d[i].label, 10.5, lw - pt.Width - 24), 10.5, TextBr); ctx.DrawText(lt, new Point(lx + 15, y + (rowH - lt.Height) / 2));
+            var lt = Ft(ClipText(d[i].label, 10.5, lw - pt.Width - 24), 10.5, TextBr); ctx.DrawText(lt, new Point(lx + 15, y + (rowH - lt.Height) / 2));
         }
     }
 
@@ -264,7 +264,7 @@ public sealed class ChartView : Control
             ctx.DrawRectangle(new SolidColorBrush(((ISolidColorBrush)col).Color, 0.35), pen, box);
             ctx.DrawLine(new Pen(new SolidColorBrush(Look.Text), 2.2), new Point(box.Left, Y(d.Median!.Value)), new Point(box.Right, Y(d.Median.Value)));
             if (d.Mean is { } m) ctx.DrawEllipse(Brushes.White, pen, new Point(cx, Y(m)), 3, 3);
-            var lt = Ft(Clip($"{label} (n={d.N})", 10, slot - 2), 10, MutedBr); ctx.DrawText(lt, new Point(cx - lt.Width / 2, plot.Bottom + 4));
+            var lt = Ft(ClipText($"{label} (n={d.N})", 10, slot - 2), 10, MutedBr); ctx.DrawText(lt, new Point(cx - lt.Width / 2, plot.Bottom + 4));
         }
     }
 

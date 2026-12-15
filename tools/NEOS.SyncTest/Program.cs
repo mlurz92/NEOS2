@@ -27,14 +27,14 @@ switch (cmd)
     {
         var ctx = Bootstrap.Initialize(dir, "local", false, true);
         using var c = ctx.Db.Open();
-        PeerNode.AddPeer(c, new PeerInfo { Name = args[2], Host = "127.0.0.1", Port = int.Parse(args[3]), Fingerprint = args[4] }, "test");
+        PeerNode.AddPeer(c, new PeerInfo { Name = args[2], Host = Environment.MachineName, Port = int.Parse(args[3]), Fingerprint = args[4] }, "test");
         break;
     }
     case "join":
     {
         var ctx = Bootstrap.Initialize(dir, "local", false, true);
         using (var node = new PeerNode(ctx, 0, Path.GetFileName(dir), Log))
-            await node.FetchSnapshot("127.0.0.1", int.Parse(args[2]), args[3]);
+            await node.FetchSnapshot(Environment.MachineName, int.Parse(args[2]), args[3]);
         var old = PeerNode.InstallPendingSnapshot(dir);
         ctx = Bootstrap.Initialize(dir, "local", false, true);
         Log($"beigetreten, neuer Knoten {ReplState.Node}, alte DB gesichert: {Path.GetFileName(old)}");

@@ -155,10 +155,76 @@ public sealed class PeerNode : IDisposable
     {
         var fp = NormalizeFp(p.Fingerprint);
         if (fp.Length != 64) throw new ArgumentException("Der Fingerabdruck muss aus 64 Hexadezimalzeichen bestehen (SHA-256).");
-        if (string.IsNullOrWhiteSpace(p.Host)) throw new ArgumentException("Bitte Rechnername oder IP-Adresse angeben.");
+        p.Host = NormalizeHost(p.Host);
         if (c.ExecuteScalar<long>("SELECT count(*) FROM repl_peers WHERE fingerprint=@fp", new { fp }) > 0) throw new ArgumentException("Dieser Client ist bereits eingetragen.");
         return c.ExecuteScalar<long>(@"INSERT INTO repl_peers(name,host,port,fingerprint,enabled,added_at,added_by) VALUES(@n,@h,@p,@fp,1,datetime('now','localtime'),@u); SELECT last_insert_rowid();",
             new { n = string.IsNullOrWhiteSpace(p.Name) ? p.Host.Trim() : p.Name.Trim(), h = p.Host.Trim(), p = p.Port, fp, u = user });
+    }
+
+    /// <summary>
+    /// PC-Name (NetBIOS/Kurzname, z. B. NR-ARZT-01), vollqualifizierter Name (nr-arzt-01.klinik.local) oder IPv4/IPv6-Adresse.
+    /// Eingaben wie „\\NR-ARZT-01“, „http://nr-arzt-01/“ oder mit Leerzeichen werden bereinigt; Ungültiges wird abgewiesen.
+    /// </summary>
+    public static string NormalizeHost(string? host)
+    {
+        var h = (host ?? "").Trim();
+        foreach (var pre in new[] { "https://", "http://", "\\\\", "//" })
+            if (h.StartsWith(pre, StringComparison.OrdinalIgnoreCase)) h = h[pre.Length..];
+        h = h.TrimEnd('/', '\\', '.').Trim();
+        if (h.Length == 0) throw new ArgumentException("Bitte PC-Namen oder IP-Adresse angeben.");
+        if (IPAddress.TryParse(h.Trim('[', ']'), out var ip)) return ip.ToString();
+        if (h.Length > 253 || !System.Text.RegularExpressions.Regex.IsMatch(h, @"^[A-Za-z0-9](?:[A-Za-z0-9_\-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9_\-]{0,62}))*$"))
+            throw new ArgumentException($"„{host}“ ist kein gültiger PC-Name. Erlaubt sind Buchstaben, Ziffern und Bindestrich, optional mit Domäne (z. B. NR-ARZT-01 oder nr-arzt-01.klinik.local).");
+        return h.Contains('.') ? h.ToLowerInvariant() : h.ToUpperInvariant();
+    }
+
+    /// <summary>Löst einen PC-Namen im Kliniknetz auf (DNS bzw. Windows-Namensauflösung). IPv4 wird bevorzugt, Link-Local-IPv6 zuletzt versucht.</summary>
+    public static async Task<IPAddress[]> Resolve(string host, CancellationToken ct = default)
+    {
+        if (IPAddress.TryParse(host.Trim('[', ']'), out var ip)) return new[] { ip };
+        IPAddress[] all;
+        try { all = await Dns.GetHostAddressesAsync(host, ct); }
+        catch (SocketException ex) when (ex.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain)
+        { throw new PeerAddressException($"PC-Name „{host}“ ist im Netzwerk nicht auflösbar (DNS). Schreibweise prüfen, Rechner eingeschaltet und im Kliniknetz? Ggf. vollqualifizierten Namen (z. B. {host.ToLowerInvariant()}.<domäne>) oder IP-Adresse verwenden.", ex); }
+        var ordered = all.Where(a => !IPAddress.IsLoopback(a) || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : a.IsIPv6LinkLocal ? 2 : 1).ToArray();
+        if (ordered.Length == 0) throw new PeerAddressException($"PC-Name „{host}“ liefert keine verwendbare Adresse.");
+        return ordered;
+    }
+
+    /// <summary>Verbindungsaufbau per PC-Name: alle aufgelösten Adressen nacheinander (je 5 s), IPv4 zuerst.</summary>
+    internal static async Task<TcpClient> ConnectTcp(string host, int port, CancellationToken ct)
+    {
+        var addrs = await Resolve(host, ct);
+        Exception? last = null;
+        foreach (var a in addrs)
+        {
+            var tcp = new TcpClient(a.AddressFamily) { NoDelay = true };
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            try { await tcp.ConnectAsync(a, port, cts.Token); return tcp; }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException && !ct.IsCancellationRequested) { last = ex; tcp.Dispose(); }
+        }
+        throw last is SocketException se ? se : new SocketException((int)SocketError.TimedOut);
+    }
+
+    /// <summary>Netzwerkidentität dieses Rechners für die Eintragung auf anderen Clients (PC-Name, vollqualifizierter Name, IPv4-Adressen).</summary>
+    public static (string pc, string fqdn, string ips) LocalIdentity()
+    {
+        var pc = Environment.MachineName;
+        string fqdn = pc, ips = "–";
+        try
+        {
+            var dom = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName;
+            if (!string.IsNullOrWhiteSpace(dom)) fqdn = $"{pc}.{dom}".ToLowerInvariant();
+            ips = string.Join(", ", System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(u => u.Address)
+                .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)).Select(a => a.ToString()).Distinct());
+            if (ips.Length == 0) ips = "–";
+        }
+        catch { }
+        return (pc, fqdn, ips);
     }
 
     public static string NormalizeFp(string fp) => new string((fp ?? "").Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
@@ -306,6 +372,7 @@ public sealed class PeerNode : IDisposable
         {
             var msg = ex switch
             {
+                PeerAddressException pe => pe.Message,
                 SocketException se => $"nicht erreichbar ({se.SocketErrorCode})",
                 AuthenticationException => "Zertifikat/Fingerabdruck stimmt nicht oder dieser Client ist dort nicht eingetragen",
                 IOException => "Verbindung abgebrochen (dieser Client ist dort evtl. nicht eingetragen)",
@@ -337,12 +404,7 @@ public sealed class PeerNode : IDisposable
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(120));
-        var tcp = new TcpClient { NoDelay = true };
-        using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            connectCts.CancelAfter(TimeSpan.FromSeconds(8));
-            await tcp.ConnectAsync(host, port, connectCts.Token);
-        }
+        var tcp = await ConnectTcp(host, port, ct);
         var want = NormalizeFp(fingerprint);
         var ssl = new SslStream(tcp.GetStream(), false, (_, cert, _, _) => cert != null && Certificates.Fingerprint(cert) == want);
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
@@ -370,8 +432,10 @@ public sealed class PeerNode : IDisposable
             if (hello.Error != null) return "Abgewiesen: " + hello.Error;
             if (hello.Network != net) return "Gegenstelle gehört zu einem anderen NEOS-Netz.";
             if (hello.Version != ProtocolVersion || hello.Schema != Schema.CurrentVersion) return $"Erreichbar, aber inkompatible Version (NEOS {hello.AppVersion}, Schema {hello.Schema}).";
-            return $"OK – erreichbar, Gerät authentifiziert, gegenseitig eingetragen, gleiches Netz, NEOS {hello.AppVersion} (Schema {hello.Schema}).";
+            var ips = string.Join(", ", (await Resolve(p.Host)).Select(a => a.ToString()));
+            return $"OK – {p.Host} → {ips}, Gerät authentifiziert, gegenseitig eingetragen, gleiches Netz, NEOS {hello.AppVersion} (Schema {hello.Schema}).";
         }
+        catch (PeerAddressException ex) { return ex.Message; }
         catch (AuthenticationException) { return "Authentifizierung fehlgeschlagen: Fingerabdruck stimmt nicht oder dieser Client ist dort nicht eingetragen."; }
         catch (IOException) { return "Verbindung abgebrochen: dieser Client ist bei der Gegenstelle vermutlich nicht eingetragen oder gesperrt."; }
         catch (OperationCanceledException) { return "Zeitüberschreitung – Client nicht erreichbar (NEOS geschlossen, Firewall oder falsche Adresse)."; }
@@ -382,9 +446,9 @@ public sealed class PeerNode : IDisposable
     /// <summary>Fingerabdruck einer Gegenstelle ermitteln (zur Kontrolle beim Eintragen – Abgleich mit Anzeige am anderen Client!).</summary>
     public static async Task<string> Probe(string host, int port)
     {
-        using var tcp = new TcpClient();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        await tcp.ConnectAsync(host, port, cts.Token);
+        host = NormalizeHost(host);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var tcp = await ConnectTcp(host, port, cts.Token);
         string? fp = null;
         using var ssl = new SslStream(tcp.GetStream(), false, (_, cert, _, _) => { if (cert != null) fp = Certificates.Fingerprint(cert); return true; });
         try { await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host, EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13 }, cts.Token); }
@@ -552,3 +616,6 @@ public sealed class PeerNode : IDisposable
         if (Current == this) Current = null;
     }
 }
+
+/// <summary>PC-Name nicht auflösbar bzw. ungültige Adresse.</summary>
+public sealed class PeerAddressException(string message, Exception? inner = null) : Exception(message, inner);
