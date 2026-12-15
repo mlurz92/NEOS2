@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using NEOS.App;
 using NEOS.App.Shell;
 
@@ -13,6 +14,15 @@ var user = args.Length > 1 ? args[1] : "arzt";
 var pw = args.Length > 2 ? args[2] : Environment.GetEnvironmentVariable("NEOS_TEST_PASSWORD") ?? throw new InvalidOperationException("Passwort als Argument oder NEOS_TEST_PASSWORD angeben");
 int w = args.Length > 3 ? int.Parse(args[3]) : 1600, h = args.Length > 4 ? int.Parse(args[4]) : 940;
 Directory.CreateDirectory(outDir);
+// Modus „setup“: nur den Ersteinrichtungs-Assistenten eines neuen Rechners aufnehmen (leerer Datenordner, keine Konfiguration)
+var setupOnly = Environment.GetEnvironmentVariable("NEOS_SCREENS_SETUP") == "1";
+var cfgPath = Path.Combine(AppContext.BaseDirectory, "NEOS.config.json");
+if (setupOnly)
+{
+    var tmpData = Path.Combine(Path.GetTempPath(), "neos_setup_" + Guid.NewGuid().ToString("N")[..8]);
+    File.WriteAllText(cfgPath, "{ \"DataDir\": \"" + tmpData.Replace("\\", "\\\\") + "\", \"SetupDone\": false }");
+}
+else File.WriteAllText(cfgPath, "{ \"SetupDone\": true, \"DemoDataOnFirstStart\": true, \"TestUsersOnFirstStart\": true }");
 
 AppBuilder.Configure<App>()
     .UseSkia()
@@ -48,6 +58,7 @@ void WaitT(Task t, int timeoutMs = 30000)
 var win = new MainWindow { Width = w, Height = h, WindowState = Avalonia.Controls.WindowState.Normal };
 win.Show();
 Pump(1500); // Start (Verbindung, Demodaten)
+{ var sw0 = Stopwatch.StartNew(); while (!setupOnly && AppState.LocalService == null && sw0.ElapsedMilliseconds < 120000) Pump(100); Pump(800); }
 void Shot(string name)
 {
     Pump(450);
@@ -55,8 +66,12 @@ void Shot(string name)
     frame?.Save(Path.Combine(outDir, name + ".png"));
     Console.WriteLine($"  Screenshot {name}.png");
 }
+if (setupOnly) { Shot("00_setup_assistent"); return 0; }
+NEOS.App.UI.Dialogs.CloseTop(); Pump(400); // Erststart-Zugangsdaten
 Shot("00_login");
 
+// Aufnahmen als Administrator: Pflicht zur Passwortänderung nur für diese Testdatenbank aufheben
+using (var c0 = AppState.LocalContext!.Db.Open()) Dapper.SqlMapper.Execute(c0, "UPDATE users SET must_change_password=0 WHERE username=@u", new { u = user });
 var session = Wait(Task.Run(() => AppState.Svc.Login(user, pw)));
 var complete = typeof(MainWindow).GetMethod("CompleteLogin", BindingFlags.NonPublic | BindingFlags.Instance)!;
 WaitT((Task)complete.Invoke(win, new object[] { session })!);
@@ -99,6 +114,18 @@ try
     pageF.SetValue(an, "query"); showPage.Invoke(an, null);
 }
 catch (Exception ex) { errors++; Console.WriteLine("FEHLER Auswertungen: " + ex); }
+// Peer-Netz für die Aufnahmen: Netz gründen und Clients per PC-Name eintragen (fiktive Rechner, nicht erreichbar → Diagnose sichtbar)
+try
+{
+    using var c = AppState.LocalContext!.Db.Open();
+    NEOS.Core.Sync.PeerNode.CreateNetwork(c);
+    string Fp() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+    foreach (var (n, host) in new[] { ("Arztarbeitsplatz 1", "NR-ARZT-01"), ("Angio-Steuerraum", "NR-ANGIO-01"), ("Sekretariat", "NR-SEK-01"), ("Befundplatz CT/MRT", "nr-befund-02.klinik.local") })
+        NEOS.Core.Sync.PeerNode.AddPeer(c, new NEOS.Core.Sync.PeerInfo { Name = n, Host = host, Port = 47120, Fingerprint = Fp() }, "admin");
+    AppState.StartPeer(NEOS.App.AppConfig.Current);
+    Pump(4000);
+}
+catch (Exception ex) { errors++; Console.WriteLine("FEHLER Peer-Netz: " + ex); }
 // Einstellungen: alle Abschnitte
 try
 {
@@ -106,11 +133,40 @@ try
     var st = (NEOS.App.Modules.SettingsModule)mods["settings"];
     foreach (var sec in new[] { "general", "users", "masterdata", "workareas", "tables", "fields", "material", "weekplan", "duties", "print", "peer", "backup", "audit", "system", "conflicts", "import", "release" })
     {
-        try { st.OpenSection(sec); Pump(500); Shot("30_settings_" + sec); }
+        try
+        {
+            st.OpenSection(sec); Pump(500); Shot("30_settings_" + sec);
+            if (sec == "peer")
+            {
+                var stT = typeof(NEOS.App.Modules.SettingsModule);
+                stT.GetMethod("AddPeerDialog", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(st, null);
+                Pump(500); Shot("31_peer_client_eintragen"); NEOS.App.UI.Dialogs.CloseTop(); Pump(300);
+                stT.GetMethod("BulkPeerDialog", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(st, new object[] { new List<NEOS.Core.Sync.PeerInfo>() });
+                Pump(500);
+                // Eingabe und Prüfung vorführen: localhost (eigener Peer-Port antwortet) und ein nicht auflösbarer Name
+                var host = NEOS.App.UI.Dialogs.Host!;
+                var tb = host.GetVisualDescendants().OfType<Avalonia.Controls.TextBox>().First(t => t.AcceptsReturn);
+                tb.Text = "localhost\nNR-ARZT-01\nNR-ANGIO-01";
+                var btn = host.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Any(t => t.Text == "PC-Namen prüfen"));
+                btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+                Pump(9000);
+                Shot("32_peer_mehrere_pcs"); NEOS.App.UI.Dialogs.CloseTop(); Pump(300);
+                st.OpenSection(sec); Pump(300);
+            }
+        }
         catch (Exception ex) { errors++; Console.WriteLine($"FEHLER Einstellungen {sec}: {ex}"); }
     }
 }
 catch (Exception ex) { errors++; Console.WriteLine("FEHLER Einstellungen: " + ex); }
+// Dialoge: Tastaturkürzel, Info
+try
+{
+    typeof(MainWindow).GetMethod("ShowShortcuts", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(win, null);
+    Pump(500); Shot("40_tastaturkuerzel"); NEOS.App.UI.Dialogs.CloseTop(); Pump(300);
+    _ = NEOS.App.UI.Dialogs.Message("Über NEOS", MainWindow.AboutText());
+    Pump(500); Shot("41_ueber_neos"); NEOS.App.UI.Dialogs.CloseTop(); Pump(300);
+}
+catch (Exception ex) { errors++; Console.WriteLine("FEHLER Dialoge: " + ex); }
 // Animationsverlauf beim Wechsel (Einzelbilder)
 var t2 = win.Navigate("overview");
 for (int f = 0; f < 6; f++) { Pump(45); win.CaptureRenderedFrame()?.Save(Path.Combine(outDir, $"anim_{f}.png")); }

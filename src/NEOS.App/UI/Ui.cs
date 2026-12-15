@@ -146,6 +146,9 @@ public static class Toasts
 public static class Dialogs
 {
     public static Panel? Host { get; set; }
+    private static readonly List<Action<string?>> Open = new();
+    /// <summary>Oberstes offenes Dialogfenster schließen (Esc-Verhalten; auch für automatisierte Oberflächentests).</summary>
+    public static void CloseTop(string? key = "cancel") { if (Open.Count > 0) Open[^1](key); }
 
     public static Task<string?> Show(string title, Control content, IEnumerable<(string key, string label, string kind)> buttons, double width = 520, string? icon = null, string? cancelKey = "cancel")
     {
@@ -158,11 +161,13 @@ public static class Dialogs
         {
             if (closing) return;
             closing = true;
+            Open.Remove(Close);
             tcs.TrySetResult(r);
             overlay.IsHitTestVisible = false;
             Anim.FadeOut(overlay, 110, () => Host?.Children.Remove(overlay));
             focusBefore?.Focus();
         }
+        Open.Add(Close);
         var btnPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         Button? defaultBtn = null;
         foreach (var (k, l, kind) in buttons)

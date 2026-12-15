@@ -185,11 +185,11 @@ public sealed class MainWindow : Window
     public static string AboutText() =>
         $"NEOS – Neuroradiologisches Organisations- und Ressourcen-System\nVersion {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n" +
         "Klinik für Neuroradiologie · Klinikum St. Georg Leipzig\n\n" +
-        $"Betriebsart: {(AppState.Peer != null ? $"Dezentraler Peer-Betrieb – Client „{AppState.Peer.Name}“, Port {AppState.Peer.Port} (TLS 1.2/1.3, gegenseitige Geräteauthentifizierung)" : "Einzelplatz-/Testbetrieb ohne Peer-Netz")}\n" +
+        $"Betriebsart: {(AppState.Peer != null ? $"Dezentraler Peer-Betrieb – Client „{AppState.Peer.Name}“, Port {AppState.Peer.Port} (TLS 1.2/1.3, gegenseitige Geräteauthentifizierung)" : "Einzelplatzbetrieb ohne Peer-Netz")}\n" +
         $"Lokale Datenbank: {Path.Combine(AppConfig.DataDirectory, "neos.db")}\n" +
         $".NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSDescription}\n\n" +
         "Keine Internetverbindung, keine Cloud, keine Telemetrie.\nIcons: Material Design Icons (Apache License 2.0). Schrift: Inter (SIL Open Font License).\n\n" +
-        "Hinweis: Bis zur Freigabe durch die Klinik-IT ausschließlich fiktive Patientendaten verwenden.";
+        (AppState.Md.Setting("data_mode", "test") == "test" ? "Datenbestand: TESTBETRIEB – ausschließlich fiktive Patientendaten." : "Datenbestand: Produktivbetrieb im Kliniknetz (Freigabe durch die Klinik-IT).");
 
     private void ShowShortcuts() => _ = Dialogs.Message("Tastaturkürzel",
         "Tabellen (wie Excel)\n" +
@@ -457,6 +457,7 @@ public sealed class MainWindow : Window
         UpdateHeader();
         ShowBusy("NEOS wird gestartet …");
         var cfg = AppConfig.Current;
+        if (!await FirstRunSetup(cfg)) { Close(); return; }
         Exception? err = null;
         await Task.Run(() => { try { AppState.Connect(cfg); } catch (Exception ex) { err = ex; } });
         if (err != null)
@@ -472,7 +473,53 @@ public sealed class MainWindow : Window
         }
         ShowLogin(null, false);
         await ShowInitialCredentials();
+        if (_joinHint)
+        {
+            _joinHint = false;
+            await Dialogs.Message("Nächster Schritt: Netz beitreten",
+                "1. Mit dem soeben angezeigten Administrator-Zugang anmelden.\n" +
+                "2. Einstellungen › Datenbank und Peer-Synchronisation › „Bestehendem Netz beitreten“ wählen.\n" +
+                "3. PC-Namen eines laufenden NEOS-Clients eingeben (z. B. NR-ARZT-01), Fingerabdruck abrufen und mit der Anzeige am anderen Rechner vergleichen.\n" +
+                "4. Am anderen Rechner diesen Rechner („" + Environment.MachineName + "“) eintragen. Danach wird der vollständige Datenbestand übernommen und NEOS neu gestartet.");
+        }
     }
+
+    /// <summary>
+    /// Ersteinrichtung auf einem neuen Gerät (noch keine Datenbank): Wahl der Betriebsart. Produktivbetrieb legt eine leere Datenbank
+    /// nur mit Administrator an (Personal, Benutzer und Stammdaten pflegt die Klinik); Beitritt zu einem bestehenden NEOS-Netz übernimmt
+    /// anschließend den vollständigen Datenbestand eines eingetragenen Clients; der Schulungsbestand enthält ausschließlich fiktive Daten.
+    /// </summary>
+    private async Task<bool> FirstRunSetup(AppConfig cfg)
+    {
+        var dir = AppConfig.DataDirectory;
+        if (cfg.SetupDone || File.Exists(Path.Combine(dir, "neos.db")) || File.Exists(Path.Combine(dir, "beitritt.db"))) return true;
+        _loginHost.Children.Clear();
+        _loginHost.Children.Add(new Grid { Background = Look.PageGradient });
+        RadioButton Opt(string title, string text, bool check)
+        {
+            var rb = new RadioButton { GroupName = "mode", IsChecked = check, Margin = new Thickness(0, 2), Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) };
+            rb.Content = Look.V(2, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 14 },
+                new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Look.MutedBrush, FontSize = 12, MaxWidth = 520 });
+            return rb;
+        }
+        var prod = Opt("Neues NEOS-Netz – Produktivbetrieb", "Erster Rechner der Klinik: leere Datenbank, nur Administrator-Zugang. Personal, Benutzer und Stammdaten werden anschließend gepflegt; weitere Rechner werden per PC-Name eingetragen.", true);
+        var join = Opt("Bestehendem NEOS-Netz beitreten – Produktivbetrieb", "Weiterer Rechner: nach Anmeldung mit dem lokalen Administrator unter Einstellungen › Datenbank und Peer-Synchronisation › Netz beitreten den PC-Namen eines vorhandenen Clients angeben; dessen Datenbestand wird vollständig übernommen.", false);
+        var test = Opt("Schulungs-/Testbestand", "Getrennter Übungsbestand mit ausschließlich fiktiven Patienten, Mitarbeitern und Testbenutzern. Nicht für Patientendaten verwenden.", false);
+        var info = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.MutedBrush,
+            Text = $"Gerät: {Environment.MachineName}  ·  Datenordner: {dir}\nDie Wahl gilt für diesen Datenordner. Test- und Produktivbestand bleiben getrennt (eigener Programm-/Datenordner)." };
+        var r = await Dialogs.Show("NEOS einrichten", Look.V(12, new TextBlock { Text = "Wie soll NEOS auf diesem Rechner betrieben werden?", FontSize = 15, FontWeight = FontWeight.SemiBold }, prod, join, test, info),
+            new[] { ("cancel", "Beenden", "secondary"), ("ok", "Einrichten", "primary") }, 640, Icons.ServerNetwork);
+        if (r != "ok") return false;
+        var demo = test.IsChecked == true;
+        cfg.DemoDataOnFirstStart = demo;
+        cfg.TestUsersOnFirstStart = demo;
+        cfg.SetupDone = true;
+        try { cfg.Save(); }
+        catch (Exception ex) { await Dialogs.Message("Speichern nicht möglich", "NEOS.config.json konnte nicht geschrieben werden: " + ex.Message); return false; }
+        _joinHint = join.IsChecked == true;
+        return true;
+    }
+    private bool _joinHint;
 
     /// <summary>Einmalige Anzeige der beim Erststart zufällig erzeugten Zugangsdaten (nicht im Quellcode hinterlegt, nirgends gespeichert).</summary>
     private async Task ShowInitialCredentials()
@@ -562,7 +609,7 @@ public sealed class MainWindow : Window
             var cfg = AppConfig.Current;
             form.Children.Add(new TextBlock
             {
-                Text = AppState.Peer != null ? $"Peer-Betrieb · Client „{AppState.Peer.Name}“ · Port {AppState.Peer.Port}" : "Einzelplatz-/Testbetrieb · vollständige lokale Datenbank im Programmordner",
+                Text = AppState.Peer != null ? $"Peer-Betrieb · Client „{AppState.Peer.Name}“ · Port {AppState.Peer.Port}" : "Einzelplatzbetrieb · vollständige lokale Datenbank im Programmordner",
                 FontSize = 11.5, Foreground = Look.MutedBrush, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
             });
         }

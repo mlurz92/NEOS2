@@ -4,9 +4,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Company>Klinikum St. Georg Leipzig – Klinik für Neuroradiologie</Company>
     <Product>NEOS – Neuroradiologisches Organisations- und Ressourcen-System</Product>
     <Copyright>Klinikum St. Georg Leipzig</Copyright>

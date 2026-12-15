@@ -40,6 +40,7 @@ jobs:
           Compress-Archive -Path dist/publish/NEOS/* -DestinationPath dist/payload.zip
           dotnet publish tools/NEOS.Setup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none "-p:Payload=$PWD\dist\payload.zip" -o dist/setup
           Move-Item dist/setup/NEOS-Setup.exe "dist/NEOS-Setup-${v}.exe"
+          Compress-Archive -Path docs/screenshots/*.png -DestinationPath "dist/NEOS_Screenshots_${v}.zip"
           Get-ChildItem dist/*.exe, dist/*.zip | Where-Object Name -ne payload.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt
       - name: Release
         if: steps.v.outputs.exists == 'false'
@@ -51,4 +52,5 @@ jobs:
           files: |
             dist/NEOS-Setup-*.exe
             dist/NEOS_Portable_*_win-x64.zip
+            dist/NEOS_Screenshots_*.zip
             dist/SHA256SUMS.txt
