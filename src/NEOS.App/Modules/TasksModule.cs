@@ -164,7 +164,7 @@ public sealed class TasksModule : ModuleView
             },
             new()
             {
-                Key = "followup", Header = "Wiedervorlage", Width = 96, Kind = CellKind.Date, Editable = Ed,
+                Key = "followup", Header = "Wiedervorlage", Width = 112, Kind = CellKind.Date, Editable = Ed,
                 Get = r => DateUtil.ParseDate(T(r).FollowupDate) is { } d ? DateUtil.DeShort(d) : null, SortKey = r => T(r).FollowupDate ?? "9999",
                 Icon = r => FollowupDue(T(r)) ? Icons.BellOutline : null, IconColor = _ => Color.Parse("#B86E00"),
                 Set = (r, v) => SetDate(T(r), "followup_date", v, T(r).FollowupDate),
@@ -192,7 +192,8 @@ public sealed class TasksModule : ModuleView
 
     protected override void Build()
     {
-        _search = new TextBox { Watermark = "Stichwortsuche (Aufgabe, Beschreibung, Bemerkungen, Verantwortliche) …", Width = 340, VerticalAlignment = VerticalAlignment.Center };
+        _search = new TextBox { Watermark = "Stichwortsuche in Aufgaben …", Width = 300, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_search, "Durchsucht Aufgabe, Beschreibung, Bemerkungen und Verantwortliche");
         _search.TextChanged += (_, _) => Apply();
         _staff = new FilterCombo("Zuständigkeit", () => Md.Staff.Where(s => s.Active).OrderBy(s => s.Name).Select(s => (s.Id, s.Display)).ToList());
         _prio = new FilterCombo("Priorität", () => Md.Of(Cat.Priority).Select(l => (l.Id, l.Display)).ToList(), minWidth: 100);
@@ -212,7 +213,7 @@ public sealed class TasksModule : ModuleView
         });
         filterBar.Children.Add(reset);
 
-        _grid = new SheetGrid { GridId = "tasks.main", RowKey = r => T(r).Id, EmptyText = "Keine Aufgaben für die gewählten Filter", NewRowHint = "Neue Aufgabe – hier direkt eintippen …" };
+        _grid = new SheetGrid { ShrinkToFit = true, ShrinkLimit = 0.85, GridId = "tasks.main", RowKey = r => T(r).Id, EmptyText = "Keine Aufgaben für die gewählten Filter", NewRowHint = "Neue Aufgabe – hier direkt eintippen …" };
         _grid.Columns.AddRange(Columns());
         _grid.LoadPrefs();
         _grid.RowMuted = r => IsDone(T(r)) || T(r).Archived;

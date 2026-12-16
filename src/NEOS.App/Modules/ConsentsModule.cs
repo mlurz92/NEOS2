@@ -310,7 +310,7 @@ public sealed class ConsentsModule : ModuleView, IDateNavigable
         _missing.Columns.Add(new SheetColumn { Key = "station", Header = "Station", Width = 84, Get = r => Planning.LookupText(((Appointment)r).StationId), Pill = r => Planning.PillOf(((Appointment)r).StationId) });
         _missing.Columns.Add(new SheetColumn { Key = "label", Header = "Intervention", Width = 220, Get = r => ((Appointment)r).Label });
         _missing.Columns.Add(new SheetColumn { Key = "workarea", Header = "Raum", Width = 70, Get = r => Planning.LookupText(((Appointment)r).WorkareaId) });
-        _missing.Columns.Add(new SheetColumn { Key = "consent", Header = "Aufklärungsstatus", Width = 120, Get = r => Planning.LookupText(((Appointment)r).ConsentStatusId) ?? "nicht erfasst", Pill = r => Planning.PillOf(((Appointment)r).ConsentStatusId) });
+        _missing.Columns.Add(new SheetColumn { Key = "consent", Header = "Aufklärungsstatus", Width = 140, Get = r => Planning.LookupText(((Appointment)r).ConsentStatusId) ?? "nicht erfasst", Pill = r => Planning.PillOf(((Appointment)r).ConsentStatusId) });
         _missing.Columns.Add(new SheetColumn
         {
             Key = "action", Header = "", Width = 36, Kind = CellKind.Action, ActionIcon = Icons.CalendarPlus, Sortable = false, HeaderTip = "Aufklärung anlegen",

@@ -61,7 +61,7 @@ public sealed class AppointmentDetail : UserControl
         var age = DateUtil.AgeAt(DateUtil.ParseDate(a.BirthDate), a.BirthYear, a.DateValue);
         _headline.Text = (a.PatientName.Length > 0 ? a.PatientName : "(kein Patient)") + (a.BirthDisplay.Length > 0 ? $"  ·  geb. {a.BirthDisplay}" : "") + (age is { } ag ? $"  ·  {ag} J. am Termin" : "");
         _subline.Text = $"{DateUtil.WeekdayLong(a.DateValue)}, {DateUtil.De2(a.DateValue)} {a.Time} · {Md.L(a.WorkareaId)?.Name ?? "ohne Bereich"} · {(a.IsIntervention ? "Intervention: " + a.ProcedureText : "Untersuchung: " + a.ExamLabel)}" +
-                        $" · Status: {Md.L(a.StatusId)?.Name ?? "–"} · angelegt {a.CreatedAt} von {a.CreatedBy}" + (a.ModifiedAt != null ? $", zuletzt geändert {a.ModifiedAt} von {a.ModifiedBy}" : "");
+                        $" · Status: {Md.L(a.StatusId)?.Name ?? "–"} · angelegt {Labels.Ts(a.CreatedAt, false)} von {a.CreatedBy}" + (a.ModifiedAt != null ? $", zuletzt geändert {Labels.Ts(a.ModifiedAt, false)} von {a.ModifiedBy}" : "");
         BuildTabs();
         await ShowTab(_tab);
         return true;
@@ -99,7 +99,7 @@ public sealed class AppointmentDetail : UserControl
                 {
                     var h = await Ui.Load(() => Svc.GetHistory("appointments", _id)) ?? new();
                     var g = new SheetGrid { Height = 440, EmptyText = "Keine Einträge." };
-                    g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => ((AuditEntry)r).Ts });
+                    g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => Labels.Ts(((AuditEntry)r).Ts), SortKey = r => ((AuditEntry)r).Ts });
                     g.Columns.Add(new SheetColumn { Key = "u", Header = "Benutzer", Width = 100, Get = r => ((AuditEntry)r).UserName });
                     g.Columns.Add(new SheetColumn { Key = "a", Header = "Aktion", Width = 90, Get = r => Planning.AuditAction(((AuditEntry)r).Action) });
                     g.Columns.Add(new SheetColumn { Key = "f", Header = "Feld", Width = 150, Get = r => ((AuditEntry)r).Field });

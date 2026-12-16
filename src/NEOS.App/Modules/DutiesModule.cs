@@ -429,7 +429,10 @@ public sealed class DutiesModule : ModuleView
         if (!display) return string.Join(", ", l.Select(x => Type(x.DutyTypeId) is { } ty ? $"{ty.Display} – {ty.Name}" : "?"));
         if (_view == "week")
             return string.Join("\n", l.Select(x => Type(x.DutyTypeId) is { } ty ? ty.Display + (TimeOf(x) is { Length: > 0 } tm && ty.Has(LookupFlags.Absence) == false ? " " + tm : "") : "?"));
-        return string.Join("/", l.Select(x => Type(x.DutyTypeId)?.Display ?? "?"));
+        if (l.Count == 1) return Type(l[0].DutyTypeId)?.Display ?? "?";
+        // Monatsansicht (34 px): bei mehreren Einträgen nur der Hauptdienst – vollständige Liste im Tooltip, Konflikt durch rote Zellfarbe und Hinweisleiste
+        var main = l.Select(x => Type(x.DutyTypeId)).OrderBy(ty => ty?.Has(LookupFlags.Absence) == true ? 1 : 0).FirstOrDefault();
+        return main?.Display ?? "?";
     }
 
     Color? CellColor(object r, DateOnly d)
@@ -919,7 +922,7 @@ public sealed class DutiesModule : ModuleView
 
     void ExportMenu(Control anchor)
     {
-        var name = "Dienstplan_" + _period.Text.Replace(" ", "_").Replace("/", "-").Replace(",", "");
+        var name = "Dienstplan_" + (_period.Text ?? "").Replace(" ", "_").Replace("/", "-").Replace(",", "");
         var pt2 = _period.Text;
         var m = new ContextMenu();
         var pdf = new MenuItem { Header = "PDF speichern …", Icon = Look.Icon(Icons.FilePdfBox) };

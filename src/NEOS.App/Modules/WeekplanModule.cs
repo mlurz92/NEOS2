@@ -98,7 +98,7 @@ public sealed class WeekplanModule : ModuleView, IDateNavigable
             bar.Children.Add(c);
         }
 
-        _grid = new SheetGrid { GridId = "wp.main", AutoHeight = false, RowKey = r => ((WRow)r).Row.RowKey ?? ((WRow)r).Row.Id.ToString(), AllowSort = false, RowHeight = 34, HeaderHeight = 46, FontSize = 13, EmptyText = "Keine Zeilen – bitte eine Wochenplanvorlage anlegen (Einstellungen › Wochenplanvorlagen)." };
+        _grid = new SheetGrid { GridId = "wp.main", ShrinkToFit = true, AutoHeight = false, RowKey = r => ((WRow)r).Row.RowKey ?? ((WRow)r).Row.Id.ToString(), AllowSort = false, RowHeight = 34, HeaderHeight = 46, FontSize = 13, EmptyText = "Keine Zeilen – bitte eine Wochenplanvorlage anlegen (Einstellungen › Wochenplanvorlagen)." };
         _grid.RowBackground = r => Look.Lighten(Look.C(((WRow)r).Row.Color, Look.Page), 0.15);
         _grid.RowMinHeight = r => ((WRow)r).Row.MinHeight ?? 34;
         _grid.BuildContextMenu = Menu;

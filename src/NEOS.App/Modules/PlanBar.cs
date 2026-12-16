@@ -118,7 +118,6 @@ public sealed class PlanBar : Border
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         Child = new DockPanel { LastChildFill = true };
         var dock = (DockPanel)Child;
-        if (extraRight != null) { DockPanel.SetDock(extraRight, Dock.Right); extraRight.VerticalAlignment = VerticalAlignment.Top; dock.Children.Add(extraRight); }
         dock.Children.Add(wrap);
 
         // Datum
@@ -185,6 +184,8 @@ public sealed class PlanBar : Border
             Raise();
         });
         wrap.Children.Add(Spaced(_reset));
+        // Zusatzoptionen (z. B. „Nur offene Aufklärungen“) fließen mit in die Filterzeile, statt die Zeile rechts zu verengen
+        if (extraRight != null) { extraRight.VerticalAlignment = VerticalAlignment.Center; wrap.Children.Add(Spaced(extraRight, 4)); }
         UpdateDate();
         SyncControls();
         AppState.MasterDataChanged += () => Ui.Post(RefreshOptions);

@@ -25,7 +25,7 @@ public sealed class MultiPick : Button
     public MultiPick(string caption, Func<IEnumerable<(long id, string label)>> items, double width = 150)
     {
         _caption = caption; _items = items;
-        Width = width; HorizontalContentAlignment = HorizontalAlignment.Left; Padding = new Thickness(8, 4);
+        Width = width; HorizontalContentAlignment = HorizontalAlignment.Stretch; VerticalContentAlignment = VerticalAlignment.Center; Padding = new Thickness(8, 4);
         Background = Brushes.White; BorderBrush = Look.B(Look.LineStrong); BorderThickness = new Thickness(1); CornerRadius = new CornerRadius(6); MinHeight = 32;
         Click += (_, _) => Open();
         UpdateText();
@@ -98,7 +98,8 @@ public sealed partial class AnalysisModule : ModuleView
     ComboBox _level = null!, _performed = null!, _itn = null!, _emerg = null!, _year = null!, _month = null!, _resp = null!;
     MultiPick _types = null!, _status = null!, _sex = null!, _station = null!, _workarea = null!, _anest = null!, _urg = null!, _staff = null!, _roles = null!, _consent = null!;
     CheckBox _exams = null!, _wholeWords = null!, _distinct = null!, _matOnly = null!;
-    StackPanel _devices = null!, _advanced = null!, _kpis = null!;
+    StackPanel _devices = null!, _advanced = null!;
+    DockPanel _kpis = null!;
     Border _filterCard = null!;
     TextBlock _resultInfo = null!;
     SheetGrid _grid = null!;
@@ -145,8 +146,8 @@ public sealed partial class AnalysisModule : ModuleView
     Control BuildQueryPage()
     {
         if (_queryPage != null) return _queryPage;
-        _kpis = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var kpiScroll = new ScrollViewer { Content = _kpis, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 10, 0, 10) };
+        _kpis = new DockPanel { LastChildFill = true };
+        var kpiScroll = new ScrollViewer { Content = _kpis, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 10, 0, 10) };
 
         _grid = new SheetGrid { GridId = "analysis.result", EmptyText = "Keine Datensätze für die gewählten Filter – Filter anpassen und „Abfrage ausführen“." };
         _grid.RowOpen = r => { if (r is ResRow rr && rr.Iid > 0 && AppState.Can(Perm.View)) _ = AppointmentDetail.Open(rr.Iid); };
@@ -159,7 +160,11 @@ public sealed partial class AnalysisModule : ModuleView
             Look.IconBtn(Icons.FilePdfBox, "Export PDF", () => _ = Export("pdf"), "onblue"),
             Look.IconBtn(Icons.Printer, "Drucken", OnPrint, "onblue"),
             Look.IconBtn(Icons.CursorMove, "Ergebnisbereich maximieren / wiederherstellen", ToggleFullscreen, "onblue"));
-        var card = Look.Card(_tabHost, "Ergebnisse", Icons.Table, tools, true, Look.H(12, tabs, _resultInfo));
+        // DockPanel statt StackPanel: die Statuszeile kürzt sich bei schmalen Fenstern (Auslassungspunkte) statt die Symbolleiste zu überdecken
+        tabs.Margin = new Thickness(0, 0, 12, 0); DockPanel.SetDock(tabs, Dock.Left);
+        _resultInfo.MaxWidth = double.PositiveInfinity;
+        ToolTip.SetTip(_resultInfo, "Ergebnisumfang, Auswertungsebene und Rechenzeit – Hinweise zur Zählweise per Klick auf „Hinweise“");
+        var card = Look.Card(_tabHost, "Ergebnisse", Icons.Table, tools, true, new DockPanel { ClipToBounds = true, Children = { tabs, _resultInfo } });
         ShowTab();
 
         var g = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
@@ -263,7 +268,7 @@ public sealed partial class AnalysisModule : ModuleView
         var devBox = Look.V(6, Look.H(14, Look.H(6, Look.Icon(Icons.CubeOutline, 16, Look.B(Look.Blue)), Look.T("Material / Devices", 13, FontWeight.SemiBold)), addDev, _distinct, _matOnly), _devices);
 
         // Stichwort
-        var kwRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var kwRow = new DockPanel();
         var run = Look.Btn("Abfrage ausführen", Icons.Magnify, "primary", () => _ = Run());
         run.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(run, Dock.Right); DockPanel.SetDock(_wholeWords, Dock.Right);
@@ -276,8 +281,12 @@ public sealed partial class AnalysisModule : ModuleView
         _q.Advanced ??= new ConditionGroup();
         RenderAdvanced();
 
-        var body = Look.V(4, row1, new Border { Height = 1, Background = Look.B(Look.Line), Margin = new Thickness(0, 2, 0, 8) }, devBox, kwRow, advExp);
-        var bodyHost = new ScrollViewer { Content = new Border { Padding = new Thickness(14, 10, 14, 12), Child = body }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 330, IsVisible = Prefs.Get("analysis.filters") != "0" };
+        var body = Look.V(4, row1, new Border { Height = 1, Background = Look.B(Look.Line), Margin = new Thickness(0, 2, 0, 8) }, devBox, advExp);
+        var bodyHost = new ScrollViewer { Content = new Border { Padding = new Thickness(14, 10, 14, 6), Child = body }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 300, IsVisible = Prefs.Get("analysis.filters") != "0" };
+        // Stichwortsuche + „Abfrage ausführen“ liegen fest unter dem scrollbaren Filterbereich: nie abgeschnitten, auch bei eingeklapptem Filter nutzbar
+        var kwHost = new Border { Padding = new Thickness(14, 8, 14, 10), BorderBrush = Look.B(Look.Line), BorderThickness = new Thickness(0, 1, 0, 0), Child = kwRow };
+        var filterBody = new DockPanel { Children = { kwHost, bodyHost } };
+        DockPanel.SetDock(kwHost, Dock.Bottom);
         var reset = Look.Btn("Zurücksetzen", Icons.Refresh, "header", () => { LoadDefinition(new QueryDefinition { DateFrom = $"01.01.{DateTime.Today.Year}", DateTo = DateUtil.De2(DateUtil.Today) }); });
         ToolTip.SetTip(reset, "Abfrage zurücksetzen");
         var save = Look.Btn("Speichern", Icons.ContentSave, "header", () => _ = SaveCurrent(null));
@@ -291,7 +300,7 @@ public sealed partial class AnalysisModule : ModuleView
             toggle.Content = Look.Icon(bodyHost.IsVisible ? Icons.ChevronUp : Icons.ChevronDown, 16, Brushes.White);
         }, "onblue");
         var runTop = Look.Btn("Abfrage ausführen", Icons.Magnify, "header", () => _ = Run());
-        _filterCard = Look.Card(bodyHost, "Filter / Suchkriterien", Icons.Filter, Look.H(8, examples, reset, save, load, runTop, toggle));
+        _filterCard = Look.Card(filterBody, "Filter / Suchkriterien", Icons.Filter, Look.H(8, examples, reset, save, load, runTop, toggle));
         foreach (var t in new[] { _from, _to, _ageMin, _ageMax, _durMin, _durMax, _diag, _indic, _patNo, _caseNo, _notes, _exam })
             t.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) _ = Run(); };
     }
@@ -512,7 +521,7 @@ public sealed partial class AnalysisModule : ModuleView
             var ci = i; var col = res.Columns[i];
             var sc = new SheetColumn
             {
-                Key = col.Key, Header = col.Label, HeaderTip = col.Description, Width = col.Type switch { "num" => 80, "date" => 92, "bool" => 60, _ => col.Key is "devices" or "participants" or "diagnosis" ? 220 : 140 },
+                Key = col.Key, Header = col.Label, HeaderTip = col.Description, Width = Math.Max(col.Type switch { "num" => 80, "date" => 92, "bool" => 60, _ => col.Key is "devices" or "participants" or "diagnosis" ? 220 : 140 }, Math.Min(240, col.Label.Length * 7.2 + 24)),
                 Kind = CellKind.ReadOnly, Align = col.Type == "num" ? TextAlignment.Right : TextAlignment.Left,
                 Get = r => ((ResRow)r).V[ci],
                 Display = r => Fmt(((ResRow)r).V[ci], col),
@@ -555,6 +564,7 @@ public sealed partial class AnalysisModule : ModuleView
     {
         if (_kpis == null) return;
         _kpis.Children.Clear();
+        var tiles = new Avalonia.Controls.Primitives.UniformGrid { Rows = 1 };
         var k = _res?.Kpis;
         var chosen = (Prefs.Get("analysis.kpis") ?? "n,patients,cases,male,female,age,duration,devices").Split(',').ToList();
         string Pct(int a, int b) => b == 0 ? "–" : (100.0 * a / b).ToString("0", CultureInfo.InvariantCulture) + " %";
@@ -566,38 +576,63 @@ public sealed partial class AnalysisModule : ModuleView
             {
                 "n" => (Icons.AccountGroup, k.Interventions.ToString("N0"), "Interventionen", null, "#1F5FA8"),
                 "patients" => (Icons.Account, k.Patients.ToString("N0"), "Patienten", null, "#1F5FA8"),
-                "cases" => (Icons.FileDocumentOutline, k.Cases.ToString("N0"), "Behandlungsfälle", k.InterventionsWithoutCase > 0 ? $"{k.InterventionsWithoutCase} Interv. ohne Fall" : null, "#1F5FA8"),
+                "cases" => (Icons.FileDocumentOutline, k.Cases.ToString("N0"), "Fälle", k.InterventionsWithoutCase > 0 ? $"{k.InterventionsWithoutCase} Interv. ohne Fall" : null, "#1F5FA8"),
                 "male" => (Icons.GenderMale, $"{k.Male:N0} ({Pct(k.Male, sexN)})", "Männlich", "bezogen auf Patienten", "#1F5FA8"),
                 "female" => (Icons.GenderFemale, $"{k.Female:N0} ({Pct(k.Female, sexN)})", "Weiblich", "bezogen auf Patienten", "#C2185B"),
                 "diverse" => (Icons.Account, $"{k.Diverse} / {k.SexMissing}", "Divers / fehlend", null, "#5B6B82"),
-                "age" => (Icons.CalendarBlank, k.Age.Mean is { } m ? $"{m:0.0} Jahre" : "–", "Durchschnittsalter", $"SD {Text.Num(k.Age.Sd)}; n={k.Age.N}, fehlend {k.Age.Missing}", "#1F5FA8"),
+                "age" => (Icons.CalendarBlank, k.Age.Mean is { } m ? $"{m:0.0} Jahre" : "–", "Ø Alter", $"SD {Text.Num(k.Age.Sd)}; n={k.Age.N}, fehlend {k.Age.Missing}", "#1F5FA8"),
                 "median_age" => (Icons.CalendarBlank, k.Age.Median is { } m2 ? $"{m2:0.#} Jahre" : "–", "Medianalter", $"IQR {Text.Num(k.Age.Q1)}–{Text.Num(k.Age.Q3)}", "#1F5FA8"),
-                "duration" => (Icons.ClockOutline, k.Duration.Mean is { } d ? $"{d:0} min" : "–", "Ø Interventionsdauer", $"n={k.Duration.N}, fehlend {k.Duration.Missing}", "#1F5FA8"),
+                "duration" => (Icons.ClockOutline, k.Duration.Mean is { } d ? $"{d:0} min" : "–", "Ø Dauer", $"n={k.Duration.N}, fehlend {k.Duration.Missing}", "#1F5FA8"),
                 "median_dur" => (Icons.ClockOutline, k.Duration.Median is { } d2 ? $"{d2:0} min" : "–", "Mediane Dauer", $"IQR {Text.Num(k.Duration.Q1)}–{Text.Num(k.Duration.Q3)}", "#1F5FA8"),
-                "devices" => (Icons.LayersOutline, k.DevicesUsed.ToString("N0"), "Verwendete Devices", $"{k.DevicePositions} Positionen", "#1F5FA8"),
+                "devices" => (Icons.LayersOutline, k.DevicesUsed.ToString("N0"), "Devices", $"{k.DevicePositions} Positionen", "#1F5FA8"),
                 "implanted" => (Icons.Cube, k.DevicesImplanted.ToString("N0"), "Implantierte Devices", null, "#2E9E8F"),
-                "dev_per" => (Icons.Sigma, k.Interventions == 0 ? "–" : ((double)k.DevicesUsed / k.Interventions).ToString("0.0", CultureInfo.GetCultureInfo("de-DE")), "Ø Devices / Intervention", null, "#1F5FA8"),
+                "dev_per" => (Icons.Sigma, k.Interventions == 0 ? "–" : ((double)k.DevicesUsed / k.Interventions).ToString("0.0", CultureInfo.GetCultureInfo("de-DE")), "Ø Devices je Interv.", null, "#1F5FA8"),
                 "emergency" => (Icons.Alert, Pct(k.Emergency, k.Emergency + k.Elective), "Notfallanteil", $"{k.Emergency} Notfall / {k.Elective} elektiv / {k.UrgencyMissing} fehlend", "#C62828"),
                 "itn" => (Icons.HeartPulse, Pct(k.ItnYes, k.ItnYes + k.ItnNo), "Anteil ITN", $"{k.ItnYes} ja / {k.ItnNo} nein / {k.ItnMissing} fehlend", "#7A5CC4"),
-                "nocase" => (Icons.FileDocumentOutline, k.InterventionsWithoutCase.ToString(), "Ohne Behandlungsfall", null, "#5B6B82"),
+                "nocase" => (Icons.FileDocumentOutline, k.InterventionsWithoutCase.ToString(), "Ohne Fall", null, "#5B6B82"),
                 _ => ("", "", "", null, ""),
             };
             if (t.icon == "") continue;
             var col = Color.Parse(t.color);
             var tile = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(10), BorderBrush = Look.B(Look.Line), BorderThickness = new Thickness(1), Padding = new Thickness(12, 8), MinWidth = 150,
-                Child = Look.H(10,
-                    new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), Background = Look.B(Look.Lighten(col, 0.86)), Child = Look.Icon(t.icon, 20, Look.B(col)) },
-                    Look.V(0, Look.T(t.value, 18, FontWeight.Bold), Look.T(t.label, 11.5, FontWeight.Normal, Look.MutedBrush))),
+                Background = Brushes.White, CornerRadius = new CornerRadius(10), BorderBrush = Look.B(Look.Line), BorderThickness = new Thickness(1), Padding = new Thickness(8, 8), Margin = new Thickness(0, 0, 8, 0), ClipToBounds = true,
+                // DockPanel statt StackPanel: die Textspalte erhält eine begrenzte Breite, damit Auslassungspunkte greifen statt hartem Abschneiden
+                Child = new DockPanel
+                {
+                    Children =
+                    {
+                        new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Background = Look.B(Look.Lighten(col, 0.86)), Child = Look.Icon(t.icon, 16, Look.B(col)), [DockPanel.DockProperty] = Dock.Left },
+                        Look.V(0, new TextBlock { Text = t.value, FontSize = 17, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis },
+                                  new TextBlock { Text = t.label, FontSize = 11.5, Foreground = Look.MutedBrush, TextTrimming = TextTrimming.CharacterEllipsis }),
+                    },
+                },
             };
-            if (t.sub != null) ToolTip.SetTip(tile, t.sub + "\n" + k.Reference);
-            _kpis.Children.Add(tile);
+            var full = KpiCatalog.FirstOrDefault(x => x.key == key).label ?? t.label;
+            ToolTip.SetTip(tile, $"{full}: {t.value}" + (t.sub != null ? "\n" + t.sub + "\n" + k.Reference : ""));
+            tiles.Children.Add(tile);
         }
-        if (k == null) _kpis.Children.Add(new TextBlock { Text = "Kennzahlen erscheinen nach „Abfrage ausführen“.", Foreground = Look.MutedBrush, VerticalAlignment = VerticalAlignment.Center });
+        if (k == null) tiles.Children.Add(new TextBlock { Text = "Kennzahlen erscheinen nach „Abfrage ausführen“.", Foreground = Look.MutedBrush, VerticalAlignment = VerticalAlignment.Center });
         var more = Look.IconBtn(Icons.Tune, "Weitere Kennzahlen auswählen …", () => _ = PickKpis(), "secondary");
         more.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(more, Dock.Right);
         _kpis.Children.Add(more);
+        _kpis.Children.Add(tiles);
+        FitKpis();
+        if (!_kpiHooked) { _kpiHooked = true; _kpis.SizeChanged += (_, _) => FitKpis(); }
+    }
+
+    bool _kpiHooked;
+
+    /// <summary>Adaptive Kachelanordnung: mindestens ca. 150 px je Kachel, sonst gleichmäßiger Umbruch auf mehrere Zeilen (z. B. 1280 × 800).</summary>
+    void FitKpis()
+    {
+        if (_kpis.Children.OfType<Avalonia.Controls.Primitives.UniformGrid>().FirstOrDefault() is not { } ug) return;
+        int n = Math.Max(1, ug.Children.Count);
+        double w = _kpis.Bounds.Width - 48;
+        int fit = w <= 0 ? n : Math.Clamp((int)(w / 150), 1, n);
+        int rows = (int)Math.Ceiling(n / (double)fit);
+        ug.Rows = 0; ug.Columns = (int)Math.Ceiling(n / (double)rows);
     }
 
     async Task PickKpis()

@@ -120,29 +120,30 @@ public sealed partial class SettingsModule
         // ---------- Eingetragene Clients
         PeerInfo Pi(object r) => (PeerInfo)r;
         var g = Grid("set.peers", 300);
+        g.ShrinkToFit = true; g.ShrinkLimit = 0.85;
         g.RowKey = r => Pi(r).Id;
-        string Reach(PeerInfo p) => p.LastError != null ? "Fehler" : p.LastOk == null ? "noch nie" : (DateTime.TryParse(p.LastOk, out var t) && DateTime.Now - t < TimeSpan.FromSeconds(60) ? "erreichbar" : "zuletzt " + p.LastOk);
+        string Reach(PeerInfo p) => p.LastError != null ? "Fehler" : p.LastOk == null ? "noch nie" : (DateTime.TryParse(p.LastOk, out var t) && DateTime.Now - t < TimeSpan.FromSeconds(60) ? "erreichbar" : "zuletzt " + Labels.Ts(p.LastOk, false));
         var local = st?.LocalSeq ?? 0;
-        g.Columns.Add(new SheetColumn { Key = "enabled", Header = "Freigegeben", Width = 84, Kind = CellKind.Bool, Editable = _ => Admin, Get = r => Pi(r).Enabled ? "ja" : "nein", Set = (r, v) => SetPeerEnabled(Pi(r), v == "ja") });
-        g.Columns.Add(new SheetColumn { Key = "name", Header = "Client", Width = 150, Bold = true, Editable = _ => Admin, Get = r => Pi(r).Name, Set = (r, v) => UpdatePeer(Pi(r), "name", v) });
-        g.Columns.Add(new SheetColumn { Key = "host", Header = "PC-Name / Adresse", Width = 170, Editable = _ => Admin, Get = r => Pi(r).Host, Set = (r, v) => UpdatePeer(Pi(r), "host", v) });
+        g.Columns.Add(new SheetColumn { Key = "enabled", Header = "Freigegeben", Width = 98, Kind = CellKind.Bool, Editable = _ => Admin, Get = r => Pi(r).Enabled ? "ja" : "nein", Set = (r, v) => SetPeerEnabled(Pi(r), v == "ja") });
+        g.Columns.Add(new SheetColumn { Key = "name", Header = "Client", Width = 140, Bold = true, Editable = _ => Admin, Get = r => Pi(r).Name, Set = (r, v) => UpdatePeer(Pi(r), "name", v) });
+        g.Columns.Add(new SheetColumn { Key = "host", Header = "PC-Name / Adresse", Width = 160, Editable = _ => Admin, Get = r => Pi(r).Host, Set = (r, v) => UpdatePeer(Pi(r), "host", v) });
         g.Columns.Add(new SheetColumn { Key = "port", Header = "Port", Width = 60, Kind = CellKind.Number, Editable = _ => Admin, Get = r => Pi(r).Port.ToString(), Set = (r, v) => int.TryParse(v, out var pt) && pt is > 0 and < 65536 ? UpdatePeer(Pi(r), "port", pt) : Fail("Ungültiger Port.") });
-        g.Columns.Add(new SheetColumn { Key = "fp", Header = "Fingerabdruck", Width = 150, Get = r => Pi(r).Fingerprint.Length >= 16 ? Certificates.Pretty(Pi(r).Fingerprint)[..23] + " …" : Pi(r).Fingerprint, Tooltip = r => Certificates.Pretty(Pi(r).Fingerprint) });
+        g.Columns.Add(new SheetColumn { Key = "fp", Header = "Fingerabdruck", Width = 120, Get = r => Pi(r).Fingerprint.Length >= 16 ? Certificates.Pretty(Pi(r).Fingerprint)[..23] + " …" : Pi(r).Fingerprint, Tooltip = r => Certificates.Pretty(Pi(r).Fingerprint) });
         g.Columns.Add(new SheetColumn
         {
-            Key = "reach", Header = "Erreichbarkeit", Width = 140, Get = r => Reach(Pi(r)), Tooltip = r => Pi(r).LastError,
+            Key = "reach", Header = "Erreichbarkeit", Width = 124, Get = r => Reach(Pi(r)), Tooltip = r => Pi(r).LastError,
             Pill = r => Reach(Pi(r)) switch { "erreichbar" => ("#DDF3E2", "#1E6B30"), "Fehler" => ("#FDE2E2", "#B3261E"), _ => ("#EEF1F5", "#5B6B82") },
         });
         g.Columns.Add(new SheetColumn
         {
-            Key = "ack", Header = "Bestätigter Stand", Width = 150,
-            Get = r => local == 0 ? "–" : Pi(r).Acked >= local ? "vollständig" : $"{local - Pi(r).Acked} Änderung(en) ausstehend",
+            Key = "ack", Header = "Bestätigter Stand", Width = 136,
+            Get = r => local == 0 ? "–" : Pi(r).Acked >= local ? "vollständig" : $"{(local - Pi(r).Acked):N0} ausstehend",
             Tooltip = _ => "Eigene Änderungen, deren dauerhafte Übernahme dieser Client per ACK bestätigt hat",
         });
         g.Columns.Add(new SheetColumn { Key = "ver", Header = "Version", Width = 70, Get = r => Pi(r).PeerVersion });
-        g.Columns.Add(new SheetColumn { Key = "recv", Header = "Empfangen", Width = 80, Align = TextAlignment.Right, Get = r => Pi(r).Received.ToString("N0") });
-        g.Columns.Add(new SheetColumn { Key = "err", Header = "Letzte Meldung", Width = 260, Stretch = 1, Get = r => Pi(r).LastError ?? (Pi(r).LastOk != null ? "OK " + Pi(r).LastOk : null) });
-        g.Columns.Add(new SheetColumn { Key = "added", Header = "Eingetragen", Width = 150, Visible = false, Get = r => $"{Pi(r).AddedAt} ({Pi(r).AddedBy})" });
+        g.Columns.Add(new SheetColumn { Key = "recv", Header = "Empfangen", Width = 84, Align = TextAlignment.Right, Get = r => Pi(r).Received.ToString("N0") });
+        g.Columns.Add(new SheetColumn { Key = "err", Header = "Letzte Meldung", Width = 260, Stretch = 1, Get = r => Pi(r).LastError ?? (Pi(r).LastOk != null ? "OK " + Labels.Ts(Pi(r).LastOk) : null) });
+        g.Columns.Add(new SheetColumn { Key = "added", Header = "Eingetragen", Width = 150, Visible = false, Get = r => $"{Labels.Ts(Pi(r).AddedAt, false)} ({Pi(r).AddedBy})" });
         g.Columns.Add(new SheetColumn { Key = "more", Header = "", Width = 30, MinWidth = 30, Kind = CellKind.Action, ActionIcon = Icons.DotsHorizontal, Sortable = false, CanHide = false });
         g.LoadPrefs();
         g.RowMuted = r => !Pi(r).Enabled;
@@ -176,7 +177,7 @@ public sealed partial class SettingsModule
             content.Add(Group("Synchronisationsstatus", Icons.CalendarSync, KeyValue(
                 ("Port", st.Listening ? $"{st.Port} – empfangsbereit" : "NICHT empfangsbereit: " + st.ListenError),
                 ("Startabgleich", AppState.StartSyncDone ? (AppState.StartSyncResult ?? "abgeschlossen").Replace("\n", " · ") : "läuft …"),
-                ("Letzter Abgleich", st.LastSync ?? "–"),
+                ("Letzter Abgleich", st.LastSync != null ? Labels.Ts(st.LastSync) : "–"),
                 ("Erreichbare Clients", $"{st.Reachable} von {st.Peers.Count(p => p.Enabled)}"),
                 ("Eigene Änderungen gesamt", st.LocalSeq.ToString("N0")),
                 ("Nur lokal gespeichert (noch von keinem Client bestätigt)", st.UnconfirmedAnywhere.ToString("N0") + (st.UnconfirmedAnywhere > 0 ? " – bis zur Replikation existieren diese Änderungen nur auf diesem Datenträger (Datensicherung!)" : "")),
@@ -218,8 +219,8 @@ public sealed partial class SettingsModule
     {
         var r = await Dialogs.Show($"Client „{p.Name}“", KeyValue(
                 ("Adresse", $"{p.Host}:{p.Port}"), ("Fingerabdruck", Certificates.Pretty(p.Fingerprint)), ("Client-ID", p.Node?.ToString() ?? "–"),
-                ("Freigegeben", p.Enabled ? "ja" : $"nein (gesperrt {p.DisabledAt})"), ("Letzter Kontakt", p.LastOk ?? "–"), ("Letzte Meldung", p.LastError ?? "–"),
-                ("Eingetragen", $"{p.AddedAt} von {p.AddedBy}")),
+                ("Freigegeben", p.Enabled ? "ja" : $"nein (gesperrt {Labels.Ts(p.DisabledAt, false)})"), ("Letzter Kontakt", p.LastOk != null ? Labels.Ts(p.LastOk) : "–"), ("Letzte Meldung", p.LastError ?? "–"),
+                ("Eingetragen", $"{Labels.Ts(p.AddedAt, false)} von {p.AddedBy}")),
             new[] { ("cancel", "Schließen", "secondary"), ("remove", "Entfernen …", "secondary"), ("test", "Prüfen", "primary") }, 620, Icons.LanConnect);
         if (r == "test")
         {
@@ -419,7 +420,7 @@ public sealed partial class SettingsModule
         BackupInfo B(object r) => (BackupInfo)r;
         var g = Grid("set.backups", 340);
         g.RowKey = r => B(r).File;
-        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 150, Bold = true, Get = r => B(r).Ts });
+        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 150, Bold = true, Get = r => Labels.Ts(B(r).Ts), SortKey = r => B(r).Ts });
         g.Columns.Add(new SheetColumn { Key = "file", Header = "Datei", Width = 320, Stretch = 1, Get = r => Path.GetFileName(B(r).File), Tooltip = r => B(r).File });
         g.Columns.Add(new SheetColumn { Key = "size", Header = "Größe", Width = 90, Align = TextAlignment.Right, Get = r => $"{B(r).SizeBytes / 1024d / 1024d:N1} MB" });
         g.Columns.Add(new SheetColumn { Key = "ok", Header = "Prüfung", Width = 100, Get = r => B(r).Ok ? "in Ordnung" : "FEHLER", Pill = r => B(r).Ok ? ("#DDF3E2", "#1E6B30") : ("#FDE2E2", "#B3261E"), Tooltip = r => B(r).Message });
@@ -428,7 +429,7 @@ public sealed partial class SettingsModule
         async Task Load() { var l = await Ui.Load(() => Svc.ListBackups()); if (l != null) g.SetRows(l); }
         async Task Act(BackupInfo b)
         {
-            var r = await Dialogs.Show("Sicherung " + Path.GetFileName(b.File), KeyValue(("Datei", b.File), ("Zeitpunkt", b.Ts), ("Prüfung", b.Message)),
+            var r = await Dialogs.Show("Sicherung " + Path.GetFileName(b.File), KeyValue(("Datei", b.File), ("Zeitpunkt", Labels.Ts(b.Ts)), ("Prüfung", b.Message)),
                 new[] { ("cancel", "Schließen", "secondary"), ("verify", "Prüfen", "secondary"), ("restore", "Wiederherstellen …", "primary") }, 640, Icons.BackupRestore);
             if (r == "verify") { var (ok, res) = await Ui.Save(() => Svc.VerifyBackup(b.File)); if (ok) await Dialogs.Message("Prüfergebnis", res ?? ""); }
             if (r == "restore")
@@ -478,13 +479,14 @@ public sealed partial class SettingsModule
         if (!(AppState.Can(Perm.AuditView) || Admin)) return Readonly("Das Änderungsprotokoll ist berechtigten Benutzern vorbehalten.");
         AuditEntry A(object r) => (AuditEntry)r;
         var g = Grid("set.audit", 520);
+        g.ShrinkToFit = true; g.ShrinkLimit = 0.75;
         g.RowKey = r => A(r).Id;
-        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => A(r).Ts });
+        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => Labels.Ts(A(r).Ts), SortKey = r => A(r).Ts });
         g.Columns.Add(new SheetColumn { Key = "user", Header = "Benutzer", Width = 100, Bold = true, Get = r => A(r).UserName });
-        g.Columns.Add(new SheetColumn { Key = "action", Header = "Aktion", Width = 90, Get = r => A(r).Action });
-        g.Columns.Add(new SheetColumn { Key = "entity", Header = "Bereich", Width = 110, Get = r => A(r).Entity });
+        g.Columns.Add(new SheetColumn { Key = "action", Header = "Aktion", Width = 130, Get = r => Labels.Action(A(r).Action) });
+        g.Columns.Add(new SheetColumn { Key = "entity", Header = "Bereich", Width = 150, Get = r => Labels.Table(A(r).Entity) });
         g.Columns.Add(new SheetColumn { Key = "id", Header = "Datensatz", Width = 90, Visible = false, Get = r => A(r).EntityId?.ToString() });
-        g.Columns.Add(new SheetColumn { Key = "field", Header = "Feld", Width = 110, Get = r => A(r).Field });
+        g.Columns.Add(new SheetColumn { Key = "field", Header = "Feld", Width = 100, Get = r => A(r).Field });
         g.Columns.Add(new SheetColumn { Key = "old", Header = "Alter Wert", Width = 150, Get = r => A(r).OldValue });
         g.Columns.Add(new SheetColumn { Key = "new", Header = "Neuer Wert", Width = 150, Get = r => A(r).NewValue });
         g.Columns.Add(new SheetColumn { Key = "info", Header = "Information", Width = 240, Stretch = 1, Get = r => A(r).Info });
@@ -492,14 +494,15 @@ public sealed partial class SettingsModule
         var from = new TextBox { Text = DateUtil.De2(DateUtil.Today.AddDays(-7)), Width = 110, Watermark = "von" };
         var to = new TextBox { Text = DateUtil.De2(DateUtil.Today), Width = 110, Watermark = "bis" };
         var user = new TextBox { Width = 120, Watermark = "Benutzer" };
-        var entity = new ComboBox { ItemsSource = new[] { "alle Bereiche", "appointments", "patients", "consents", "materials", "wp_cells", "duties", "tasks", "lookups", "staff", "products", "users", "settings", "peer", "sync_conflicts", "backup", "restore", "login", "export" }, SelectedIndex = 0, Width = 150 };
+        var entityKeys = new[] { "", "appointments", "patients", "cases", "consents", "materials", "participants", "wp_weeks", "wp_cells", "wp_templates", "duties", "tasks", "lookups", "staff", "products", "users", "settings", "peer", "sync_conflicts", "backup", "restore", "system" };
+        var entity = new ComboBox { ItemsSource = entityKeys.Select(k => k == "" ? "alle Bereiche" : Labels.Table(k)).ToList(), SelectedIndex = 0, Width = 190 };
         var text = new TextBox { Width = 200, Watermark = "Text" };
         async Task Load()
         {
             var f = new AuditFilter
             {
                 From = DateUtil.ParseDate(from.Text) is { } a ? DateUtil.Iso(a) : null, To = DateUtil.ParseDate(to.Text) is { } b ? DateUtil.Iso(b) : null,
-                User = string.IsNullOrWhiteSpace(user.Text) ? null : user.Text.Trim(), Entity = entity.SelectedIndex > 0 ? entity.SelectedItem as string : null,
+                User = string.IsNullOrWhiteSpace(user.Text) ? null : user.Text.Trim(), Entity = entity.SelectedIndex > 0 ? entityKeys[entity.SelectedIndex] : null,
                 Text = string.IsNullOrWhiteSpace(text.Text) ? null : text.Text.Trim(), Max = 5000,
             };
             var l = await Ui.Load(() => Svc.GetAudit(f));
@@ -547,8 +550,7 @@ public sealed partial class SettingsModule
                 ("Betriebssystem", System.Runtime.InteropServices.RuntimeInformation.OSDescription),
                 ("Rechner / Windows-Benutzer", $"{Environment.MachineName} / {Environment.UserName}"),
                 ("Angemeldet", $"{AppState.Session.DisplayName} ({AppState.Session.Username})"))));
-            var counts = string.Join(" · ", s.Counts.Select(kv => $"{kv.Key}: {kv.Value:N0}"));
-            host.Children.Add(Group("Datenbestand", Icons.Database, new Border { Padding = new Thickness(14), Child = new TextBlock { Text = counts, TextWrapping = TextWrapping.Wrap, FontSize = 12.5 } }));
+            host.Children.Add(Group("Datenbestand", Icons.Database, KeyValue(s.Counts.Select(kv => (Labels.Table(kv.Key), (string?)kv.Value.ToString("N0", CultureInfo.GetCultureInfo("de-DE")))).ToArray())));
             var log = new SelectableTextBlock { Text = ErrorLog.ReadRecent(20000) is { Length: > 0 } t ? t : "Keine Einträge.", FontFamily = new FontFamily(Mono), FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
             host.Children.Add(Group("Fehlerprotokoll (lokal, ohne Patientendaten)", Icons.Bug, new ScrollViewer { Content = new Border { Padding = new Thickness(12), Child = log }, MaxHeight = 320 },
                 Look.H(8, Look.IconBtn(Icons.FolderOpen, "Protokollordner öffnen", () => OpenFolder(ErrorLog.Dir), "onblue"))));
@@ -575,7 +577,7 @@ public sealed partial class SettingsModule
         var names = new Dictionary<string, string> { ["appointments"] = "Termin", ["patients"] = "Patient", ["consents"] = "Aufklärung", ["materials"] = "Material", ["wp_cells"] = "Wochenplan", ["duties"] = "Dienst", ["tasks"] = "Aufgabe", ["lookups"] = "Stammdaten", ["staff"] = "Mitarbeiter", ["users"] = "Benutzer", ["settings"] = "Einstellung", ["audit_log"] = "Protokoll" };
         string Origin(long? n) => n is null ? "?" : AppState.LocalContext is { } ctx ? PeerName(ctx, n.Value) : n.Value.ToString();
         g.Columns.Add(new SheetColumn { Key = "state", Header = "Status", Width = 90, Get = r => K(r).Resolved ? "aufgelöst" : "offen", Pill = r => K(r).Resolved ? ("#DDF3E2", "#1E6B30") : ("#FDE2E2", "#B3261E") });
-        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Erkannt", Width = 130, Get = r => K(r).Ts });
+        g.Columns.Add(new SheetColumn { Key = "ts", Header = "Erkannt", Width = 140, Get = r => Labels.Ts(K(r).Ts), SortKey = r => K(r).Ts });
         g.Columns.Add(new SheetColumn { Key = "kind", Header = "Art", Width = 190, Get = r => K(r).Kind });
         g.Columns.Add(new SheetColumn { Key = "tbl", Header = "Bereich", Width = 100, Bold = true, Get = r => names.TryGetValue(K(r).Tbl, out var n) ? n : K(r).Tbl });
         g.Columns.Add(new SheetColumn { Key = "pk", Header = "Datensatz", Width = 90, Visible = false, Get = r => K(r).Pk });
@@ -751,7 +753,7 @@ public sealed partial class SettingsModule
         "• Sicherungen werden geprüft, aber nicht anwendungsseitig verschlüsselt – Ablage nur auf einem von der Klinik-IT freigegebenen, verschlüsselten und versionierten Speicherort.\n" +
         "• Die Pseudonymisierungs-Zuordnungstabelle wird bewusst nicht synchronisiert (verbleibt lokal je Client).\n" +
         "• Konflikterkennung: gleichzeitige Änderungen desselben Feldes werden über hybride logische Zeitstempel erkannt; nacheinander auf getrennten Clients ohne zwischenzeitlichen Abgleich vorgenommene Änderungen gelten ebenfalls als Konflikt und werden zur Prüfung aufbewahrt.\n" +
-        "• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste) unter Linux; Oberflächentests headless.\n" +
+        "• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste, Adressierung per PC-Name) unter Linux; Integrationstests zusätzlich im Windows-Release-Build; Referenzdatensatz der Auswertungslogik (Zählweisen, Alter, Device-Bedingungen, Stichwortsuche, Deskriptivstatistik); Oberflächentests headless bei 1600 × 940 und 1280 × 800.\n" +
         "• Nicht durchgeführt: Test auf Windows-Zielrechnern der Klinik, Lasttest mit mehr als 3 Clients und Datenbeständen > 100 000 Terminen, Penetrationstest, Test mit Klinik-Firewall/Proxy, Barrierefreiheitsprüfung, Ausfallsimulation mit Stromausfall.\n" +
         "• Code-Signatur der EXE und des Installers liegt nicht vor (Windows SmartScreen-Hinweis möglich).";
 }

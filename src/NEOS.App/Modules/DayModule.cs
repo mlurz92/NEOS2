@@ -90,6 +90,8 @@ public sealed class DayModule : ModuleView, IDateNavigable
         long? target = waId is > 0 ? waId : null;
         var id = "day." + (_layout == "combined" ? "all" : waId is > 0 ? "wa" : "none") + (_f.Mode != "day" ? ".w" : "");
         var grid = Planning.CreateGrid(id, cols, NewDate, () => target ?? _f.WorkareaId, Reload, true);
+        // Geringe Überbreite (z. B. 1–3 % bei 1600 px) über die Bemerkungsspalte ausgleichen statt eine Bildlaufleiste je Bereich zu zeigen
+        grid.ShrinkToFit = true; grid.ShrinkLimit = 0.88;
         grid.EmptyText = _f.Mode == "day" ? "Keine Termine an diesem Tag" : "Keine Termine in dieser Woche";
         grid.RowAccent = r => Planning.StationAccent((Appointment)r);
         grid.RowBackground = r => _conflictIds.Contains(((Appointment)r).Id) ? Color.Parse("#FFF1DA") : null;
@@ -98,6 +100,7 @@ public sealed class DayModule : ModuleView, IDateNavigable
         timeCol.Tooltip = r => _conflictText.TryGetValue(((Appointment)r).Id, out var t) ? "⚠ " + t : baseTip?.Invoke(r);
         timeCol.Icon = r => _conflictIds.Contains(((Appointment)r).Id) ? Icons.Alert : null;
         timeCol.IconColor = _ => Color.Parse("#E08A00");
+        timeCol.Width = Math.Max(timeCol.Width, 80);
         var count = new TextBlock { Foreground = Brushes.White, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.92 };
         var newBtn = Look.Btn("Neuer Termin", Icons.Plus, "header", () => grid.FocusNewRow("time"));
         newBtn.IsVisible = Planning.CanPlan;

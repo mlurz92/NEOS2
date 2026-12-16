@@ -224,6 +224,44 @@ public static class DemoData
                 new { title, desc, prio = pr[prio].Id, cd = Iso(today.AddDays(-14)), due = Iso(today.AddDays(due)), st = ts[due < 0 ? 1 : 0].Id, fu = due > 7 ? Iso(today.AddDays(due - 5)) : null, rec, now });
             c.Execute("INSERT INTO task_assignees(task_id,staff_id) VALUES(@tid,@s)", new { tid, s = Pick(seniors).Id }, tx);
         }
+        // Wochenplan (fiktiv): aktuelle und folgende Kalenderwoche aus der Standardvorlage anlegen und typisch befüllen
+        var tpl = c.ExecuteScalar<long?>("SELECT id FROM wp_templates ORDER BY is_default DESC, id LIMIT 1", transaction: tx);
+        if (tpl != null)
+        {
+            var docs = staff.Select(s => s.ShortCode!).ToList();
+            string D(int i) => docs.Count == 0 ? "Dr. ?" : docs[i % docs.Count];
+            for (int wk = 0; wk < 2; wk++)
+            {
+                var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7) + 7 * wk);
+                var dt = monday.ToDateTime(TimeOnly.MinValue);
+                int y = System.Globalization.ISOWeek.GetYear(dt), w = System.Globalization.ISOWeek.GetWeekOfYear(dt);
+                var wid = c.ExecuteScalar<long>("INSERT INTO wp_weeks(id,iso_year,iso_week,template_id,template_name,created_at,created_by) VALUES(neos_detid('wpw', @y, @w),@y,@w,@tpl,'Standard Neuroradiologie',@now,'demo'); SELECT last_insert_rowid();", new { y, w, tpl, now }, tx);
+                c.Execute(@"INSERT INTO wp_rows(id,week_id,sort_order,group_label,label,time_text,color,icon,min_height,row_key,created_at,created_by)
+                    SELECT neos_detid('wpr', @wid, id),@wid,sort_order,group_label,label,time_text,color,icon,min_height,row_key,@now,'demo' FROM wp_template_rows WHERE template_id=@tpl ORDER BY sort_order", new { wid, tpl, now }, tx);
+                var rowIds = c.Query<(long id, string key)>("SELECT id, row_key FROM wp_rows WHERE week_id=@wid", new { wid }, tx).ToDictionary(x => x.key, x => x.id);
+                void Cell(string key, int day, string text)
+                {
+                    if (rowIds.TryGetValue(key, out var rid))
+                        c.Execute("INSERT INTO wp_cells(id,row_id,day,text,source,created_at,created_by,modified_at,modified_by) VALUES(neos_detid('wpc', @rid, @day),@rid,@day,@text,'manual',@now,'demo',@now,'demo')", new { rid, day, text, now }, tx);
+                }
+                for (int d = 0; d < 5; d++)
+                {
+                    int o = d + wk * 5;
+                    Cell("ctmrt", d, $"{D(o)} / {D(o + 3)}");
+                    Cell("dsa", d, $"{D(o + 1)}\nAufkl.: {D(o + 4)}");
+                    Cell("supervision", d, D(o + 2));
+                    Cell("programm", d, d == 2 ? "Elektivprogramm Aneurysmen" : d == 4 ? "Kontroll-DSA" : "Elektivprogramm");
+                    Cell("aufklaerungen", d, $"{D(o + 4)} (ab 14:00)");
+                    Cell("hintergrund", d, D(o + 5));
+                    Cell("dienstarzt", d, D(o + 6));
+                }
+                Cell("nvboard", 1, "Stroke-/Aneurysma-Fälle"); Cell("nvboard", 3, "komplexe Fälle");
+                Cell("tumorboard", 2, "Tumorboard (Meningeome)");
+                Cell("ikneuro", 0, "IK Neurologie 15:30–16:00"); Cell("ikneuro", 3, "IK Neurologie 15:30–16:00");
+                Cell("sprechstunde", 1, D(wk + 1)); Cell("sprechstunde", 3, D(wk + 2));
+                Cell("sonstiges1", 4, wk == 0 ? "Wartung Angiographieanlage 13:00" : "Fortbildung Flow-Diverter 14:00");
+            }
+        }
         c.Execute("UPDATE settings SET value='test' WHERE key='data_mode'", transaction: tx);
     }
 

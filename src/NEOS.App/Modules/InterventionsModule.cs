@@ -10,7 +10,7 @@ using NEOS.Core.Util;
 
 namespace NEOS.App.Modules;
 
-/// <summary>Interventionen: Reiter Geplant/Läuft/Erledigt/Alle mit Anzahl, Zeitraum, Filter, Tabelle mit Stationsbalken, Statusübersicht und nächste Interventionen.</summary>
+/// <summary>Interventionen: Reiter Anstehend (geplant/bestätigt/offen/verschoben)/Läuft/Erledigt/Alle mit Anzahl, Zeitraum, Filter, Tabelle mit Stationsbalken, Statusübersicht und nächste Interventionen.</summary>
 public sealed class InterventionsModule : ModuleView, IDateNavigable
 {
     public override string Key => "interventions";
@@ -40,7 +40,7 @@ public sealed class InterventionsModule : ModuleView, IDateNavigable
 
         // Kopfzeile der Karte: Titel + Reiter + Neue Intervention
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
-        foreach (var (k, l) in new[] { ("planned", "Geplant"), ("running", "Läuft"), ("done", "Erledigt"), ("all", "Alle") })
+        foreach (var (k, l) in new[] { ("planned", "Anstehend"), ("running", "Läuft"), ("done", "Erledigt"), ("all", "Alle") })
         {
             var tb = new TextBlock { Text = l, FontSize = 13, FontWeight = FontWeight.SemiBold };
             var b = new Button { Content = tb, MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Center };
@@ -101,7 +101,7 @@ public sealed class InterventionsModule : ModuleView, IDateNavigable
         var cols = Planning.Columns(withDate: true, withWorkarea: true);
         cols = Order.Select(k => cols.FirstOrDefault(c => c.Key == k)).Where(c => c != null).Select(c => c!).Concat(cols.Where(c => !Order.Contains(c.Key))).ToList();
         cols.First(c => c.Key == "responsible").Visible = true;
-        cols.First(c => c.Key == "responsible").Header = "Arzt (verantw.)";
+        cols.First(c => c.Key == "responsible").Header = "Arzt"; cols.First(c => c.Key == "responsible").HeaderTip = "Verantwortlicher Arzt / Hauptinterventionalist";
         cols.First(c => c.Key == "staff").Visible = false;
         cols.First(c => c.Key == "consent").Visible = false;
         cols.First(c => c.Key == "birth").Visible = false;
@@ -219,7 +219,7 @@ public sealed class InterventionsModule : ModuleView, IDateNavigable
         foreach (var (k, (b, t)) in _tabs)
         {
             int n = k == "all" ? filtered.Count : filtered.Count(a => Bucket(a) == k);
-            var name = k switch { "planned" => "Geplant", "running" => "Läuft", "done" => "Erledigt", _ => "Alle" };
+            var name = k switch { "planned" => "Anstehend", "running" => "Läuft", "done" => "Erledigt", _ => "Alle" };
             t.Text = $"{name} ({n})";
             b.Classes.Set("selected", k == _tab);
         }

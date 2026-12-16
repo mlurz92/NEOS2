@@ -215,6 +215,7 @@ public static class Seed
             => c.Execute("INSERT INTO staff(name,first_name,title,short_code,function,sort_order,created_at,created_by) VALUES(@name,@first,@title,@sc,@fn,@so,@now,'system')", new { name, first, title, sc, fn, so, now }, tx);
         if (withTestUsers)
         {
+        St("Brandt", "Konrad", "Prof. Dr.", "Prof. B.", "Chefarzt", 5);
         St("Meier", "Anna", "Dr.", "Dr. M.", "Oberärztin", 10);
         St("König", "Lukas", "Dr.", "Dr. K.", "Leitender Oberarzt", 20);
         St("Lindner", "Sophie", "Dr.", "Dr. L.", "Oberärztin", 30);
@@ -244,12 +245,8 @@ public static class Seed
         Row("sprechstunde", "Neurovaskuläre Sprechstunde", "#FAD3A8", "stethoscope", "13:00–15:00");
         Row("hintergrund", "Hintergrunddienst interventionell", "#E8EBEF", "bell");
         Row("dienstarzt", "Dienstarzt NRAD (2718)", "#E1E4E9", "phone", null, "Sonstiges");
-        Row("sonstiges1", "Fortbildung", "#E1E4E9", "note", null, "Sonstiges");
-        Row("sonstiges2", "Technik / Wartung", "#E1E4E9", "note", null, "Sonstiges");
-        Row("sonstiges3", "Sonstiges", "#E1E4E9", "note", null, "Sonstiges");
-        Row("sonstiges4", "Sonstiges", "#E1E4E9", "note", null, "Sonstiges");
-        Row("sonstiges5", "Sonstiges", "#E1E4E9", "note", null, "Sonstiges");
-        Row("sonstiges6", "Sonstiges", "#E1E4E9", "note", null, "Sonstiges");
+        // Pflichtenheft 15.3/15.4: nach „Dienstarzt NRAD (2718)“ sechs frei beschriftbare Unterzeilen „Sonstiges“
+        for (int i = 1; i <= 6; i++) Row("sonstiges" + i, "Sonstiges", "#E1E4E9", "note", null, "Sonstiges");
 
         // Wiederkehrende Einträge: als Beispiele angelegt, aber INAKTIV (Übernahme nur nach ausdrücklicher Aktivierung)
         void Rec(string key, int wd, string text) => c.Execute("INSERT INTO wp_recurring(row_key,weekday,text,interval_weeks,active,created_at,created_by) VALUES(@key,@wd,@text,1,0,@now,'system')", new { key, wd, text, now }, tx);

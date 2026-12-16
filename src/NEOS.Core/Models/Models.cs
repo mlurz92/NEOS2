@@ -106,6 +106,23 @@ public class Staff
     public override string ToString() => Display;
 }
 
+/// <summary>Standard-Funktionsbezeichnungen der Klinik (Auswahlliste für Mitarbeiter und Benutzer; freie Eingabe bleibt möglich).</summary>
+public static class StaffFunctions
+{
+    public static readonly string[] Standard =
+    {
+        "Chefarzt", "Chefärztin", "Kommissarischer Chefarzt", "Kommissarische Chefärztin",
+        "Leitender Oberarzt", "Leitende Oberärztin", "Oberarzt", "Oberärztin", "Funktionsoberarzt", "Funktionsoberärztin",
+        "Facharzt", "Fachärztin", "Assistenzarzt", "Assistenzärztin", "Arzt in Weiterbildung", "Ärztin in Weiterbildung",
+        "MTR", "MTRA", "Leitende MTR", "Pflege", "Pflegefachkraft Angiographie", "Sekretariat", "Medizinphysik", "Studienassistenz",
+    };
+
+    /// <summary>Standardliste ergänzt um alle bereits verwendeten Bezeichnungen (Reihenfolge: Hierarchie, dann alphabetisch).</summary>
+    public static List<string> With(IEnumerable<string?> used) =>
+        Standard.Concat(used.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!.Trim()).Where(u => !Standard.Contains(u, StringComparer.OrdinalIgnoreCase)).OrderBy(u => u, StringComparer.CurrentCultureIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+}
+
 public class Product
 {
     public long Id { get; set; }
