@@ -425,7 +425,7 @@ public static class Planning
         var h = await Ui.Load(() => Svc.GetHistory(entity, id));
         if (h == null) return;
         var grid = new SheetGrid { AutoHeight = false, Height = 420, AllowSort = true, EmptyText = "Keine Einträge im Änderungsprotokoll." };
-        grid.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => ((AuditEntry)r).Ts });
+        grid.Columns.Add(new SheetColumn { Key = "ts", Header = "Zeitpunkt", Width = 140, Get = r => Labels.Ts(((AuditEntry)r).Ts), SortKey = r => ((AuditEntry)r).Ts });
         grid.Columns.Add(new SheetColumn { Key = "user", Header = "Benutzer", Width = 90, Get = r => ((AuditEntry)r).UserName });
         grid.Columns.Add(new SheetColumn { Key = "action", Header = "Aktion", Width = 80, Get = r => AuditAction(((AuditEntry)r).Action) });
         grid.Columns.Add(new SheetColumn { Key = "field", Header = "Feld", Width = 120, Get = r => ((AuditEntry)r).Field });
@@ -435,11 +435,7 @@ public static class Planning
         await Dialogs.Show("Änderungsverlauf – " + title, grid, new[] { ("ok", "Schließen", "primary") }, 900, Icons.History);
     }
 
-    public static string AuditAction(string a) => a switch
-    {
-        "insert" => "angelegt", "update" => "geändert", "delete" => "gelöscht", "move" => "verschoben", "login" => "Anmeldung", "login_failed" => "Anmeldung fehlgeschl.",
-        "logout" => "Abmeldung", "export" => "Export", "backup" => "Sicherung", "restore" => "Wiederherstellung", "reassign" => "Neuzuordnung", "merge" => "Zusammenführung", _ => a
-    };
+    public static string AuditAction(string a) => Labels.Action(a);
 
     public static Color? StationAccent(Appointment a)
     {

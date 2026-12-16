@@ -125,6 +125,16 @@ public static class Look
         return b;
     }
 
+    /// <summary>Schaltet die Darstellungsart einer mit <see cref="Btn"/> erzeugten Schaltfläche um (Klasse und Symbol-/Textfarbe), z. B. für Auswahl-Chips.</summary>
+    public static void SetBtnKind(Button b, string kind)
+    {
+        foreach (var k in new[] { "primary", "secondary", "header", "danger" }) b.Classes.Set(k, k == kind);
+        var fg = kind is "primary" or "danger" ? Brushes.White : kind == "header" ? BlueBrush : TextBrush;
+        if (b.Content is Panel p)
+            foreach (var c in p.Children)
+                switch (c) { case PathIcon pi: pi.Foreground = fg; break; case TextBlock tb: tb.Foreground = fg; break; }
+    }
+
     public static Button IconBtn(string icon, string tip, Action? click = null, string kind = "secondary", double size = 16)
     {
         var fg = kind is "primary" ? Brushes.White : kind == "onblue" ? Brushes.White : TextBrush;

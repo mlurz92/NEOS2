@@ -30,11 +30,11 @@ public sealed class PatientsModule : ModuleView
         _search = Look.SearchBox("Name, Fallnr., Patienten-ID oder Geb.-Datum …", t => _ = LoadList(), 300);
         _listInfo = Look.T("", 12, FontWeight.Normal, Look.MutedBrush);
         _list = new SheetGrid { GridId = "pat.list", RowKey = r => ((Patient)r).Id, EmptyText = "Keine Patienten gefunden", AllowSort = true };
-        _list.Columns.Add(new SheetColumn { Key = "name", Header = "Name, Vorname", Width = 190, Stretch = 1, Bold = true, CanHide = false, Get = r => ((Patient)r).FullName });
+        _list.Columns.Add(new SheetColumn { Key = "name", Header = "Name, Vorname", Width = 170, Stretch = 1, Bold = true, CanHide = false, Get = r => ((Patient)r).FullName });
         _list.Columns.Add(new SheetColumn { Key = "birth", Header = "Geb.", Width = 84, Get = r => ((Patient)r).BirthDisplay, SortKey = r => ((Patient)r).BirthDate ?? ((Patient)r).BirthYear?.ToString() });
         _list.Columns.Add(new SheetColumn { Key = "pid", Header = "Pat.-ID", Width = 80, Get = r => ((Patient)r).PatientNo });
         _list.Columns.Add(new SheetColumn { Key = "n", Header = "Termine", Width = 62, Align = TextAlignment.Right, Get = r => ((Patient)r).AppointmentCount.ToString(), SortKey = r => ((Patient)r).AppointmentCount, HeaderTip = "Anzahl Termine (davon Interventionen im Tooltip)", Tooltip = r => $"{((Patient)r).InterventionCount} Intervention(en)" });
-        _list.Columns.Add(new SheetColumn { Key = "last", Header = "Letzter", Width = 78, Get = r => DateUtil.ParseDate(((Patient)r).LastDate) is { } d ? DateUtil.De2(d) : null, SortKey = r => ((Patient)r).LastDate });
+        _list.Columns.Add(new SheetColumn { Key = "last", Header = "Letzter Termin", Width = 110, HeaderTip = "Datum des zuletzt geplanten bzw. durchgeführten Termins", Get = r => DateUtil.ParseDate(((Patient)r).LastDate) is { } d ? DateUtil.De2(d) : null, SortKey = r => ((Patient)r).LastDate });
         _list.LoadPrefs();
         _list.SelectionChanged += () => { if (_list.ActiveRow is Patient p && p.Id != _selected) _ = ShowPatient(p.Id); };
         _list.RowOpen = r => _ = ShowPatient(((Patient)r).Id);
@@ -63,7 +63,7 @@ public sealed class PatientsModule : ModuleView
 
         _detailHost = new Border();
         ShowEmpty();
-        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("500,14,*"), Margin = new Thickness(18, 14, 14, 10) };
+        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("560,14,*"), Margin = new Thickness(18, 14, 14, 10) };
         root.Children.Add(listCard);
         var splitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
         Grid.SetColumn(splitter, 1); root.Children.Add(splitter);
@@ -194,7 +194,7 @@ public sealed class PatientsModule : ModuleView
         {
             Margin = new Thickness(18, 0, 16, 8), FontSize = 12, Foreground = Look.MutedBrush,
             Text = $"{apps.Count} Termin(e), davon {apps.Count(a => a.IsIntervention)} Intervention(en) · {mats.Count} Material-/Device-Position(en), davon {mats.Count(m => m.Implanted == 1)} implantiert" +
-                   (p.CreatedAt != null ? $" · angelegt {p.CreatedAt[..Math.Min(16, p.CreatedAt.Length)]} von {p.CreatedBy}" : ""),
+                   (p.CreatedAt != null ? $" · angelegt {Labels.Ts(p.CreatedAt, false)} von {p.CreatedBy}" : ""),
         };
 
         // Reiter

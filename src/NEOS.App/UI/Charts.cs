@@ -222,16 +222,17 @@ public sealed class ChartView : Control
             var t = Ft(F(total), 17, TextBr, true); ctx.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2 - 6));
             var s = Ft("gesamt", 10.5, MutedBr); ctx.DrawText(s, new Point(c.X - s.Width / 2, c.Y + 7));
         }
-        var lx = c.X + r + 18; var lw = area.Right - lx;
-        var rowH = Math.Min(20, area.Height / Math.Max(1, d.Count));
+        // Legende kompakt neben dem Diagramm (max. 340 px breit): Bezeichnung, Anzahl und Anteil bleiben optisch zusammen
+        var lx = c.X + r + 22; var lw = Math.Min(area.Right - lx, 340); var lr = lx + lw;
+        var rowH = Math.Min(22, area.Height / Math.Max(1, d.Count));
         var y0 = area.Center.Y - rowH * d.Count / 2;
         for (int i = 0; i < d.Count; i++)
         {
             var y = y0 + rowH * i;
             ctx.FillRectangle(Br(Palette[i % Palette.Length]), new Rect(lx, y + rowH / 2 - 5, 10, 10), 2);
-            var pct = (100 * d[i].value / total).ToString("0", CultureInfo.InvariantCulture) + " %";
-            var pt = Ft(pct, 10.5, TextBr); ctx.DrawText(pt, new Point(area.Right - pt.Width, y + (rowH - pt.Height) / 2));
-            var lt = Ft(ClipText(d[i].label, 10.5, lw - pt.Width - 24), 10.5, TextBr); ctx.DrawText(lt, new Point(lx + 15, y + (rowH - lt.Height) / 2));
+            var pct = F(d[i].value) + " · " + (100 * d[i].value / total).ToString("0", CultureInfo.InvariantCulture) + " %";
+            var pt = Ft(pct, 11.5, TextBr, true); ctx.DrawText(pt, new Point(lr - pt.Width, y + (rowH - pt.Height) / 2));
+            var lt = Ft(ClipText(d[i].label, 11.5, lw - pt.Width - 24), 11.5, TextBr); ctx.DrawText(lt, new Point(lx + 15, y + (rowH - lt.Height) / 2));
         }
     }
 

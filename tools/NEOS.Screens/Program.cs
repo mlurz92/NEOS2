@@ -135,7 +135,14 @@ try
     {
         try
         {
+            if (sec == "masterdata") NEOS.App.Shell.Prefs.Set("set.md.cat", "station");
             st.OpenSection(sec); Pump(500); Shot("30_settings_" + sec);
+            if (sec == "masterdata")
+            {
+                // Stammdaten › Mitarbeiter (Funktion inkl. Chefarzt/Chefärztin als Auswahl)
+                NEOS.App.Shell.Prefs.Set("set.md.cat", "staff"); st.OpenSection("general"); Pump(200); st.OpenSection("masterdata"); Pump(600);
+                Shot("30_settings_masterdata_staff");
+            }
             if (sec == "peer")
             {
                 var stT = typeof(NEOS.App.Modules.SettingsModule);

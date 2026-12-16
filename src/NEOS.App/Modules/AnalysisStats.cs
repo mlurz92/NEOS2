@@ -239,7 +239,7 @@ public sealed partial class AnalysisModule
             case "staffrole":
             {
                 var pf = r.ParticipationFacts;
-                var ct = Stats.Cross(pf.GroupBy(p => (p.InterventionId, p.Staff, p.Role)).Select(x => (x.Key.Staff, x.Key.Role ?? "Rolle nicht festgelegt")));
+                var ct = Stats.Cross(pf.GroupBy(p => (p.InterventionId, p.Staff, p.Role)).Select(x => ((string?)x.Key.Staff, (string?)(x.Key.Role ?? "Rolle nicht festgelegt"))));
                 var s = new Sheet { Name = "Mitarbeiter × Rolle", Title = "Interventionen je Mitarbeiter und Beteiligungsrolle", Subtitle = $"Bezugsgröße: {pf.Select(p => p.InterventionId).Distinct().Count()} Interventionen mit dokumentierter Beteiligung; je Intervention, Mitarbeiter und Rolle einmal gezählt." };
                 s.Headers.Add("Mitarbeiter"); s.Headers.AddRange(ct.ColValues); s.Headers.Add("Interventionen gesamt");
                 for (int i = 0; i < ct.RowValues.Count; i++)
@@ -608,7 +608,7 @@ public sealed partial class AnalysisModule
         g.Columns.Add(new SheetColumn { Key = "filter", Header = "Filter", Width = 320, Get = r => { try { var q = QueryDefinition.FromJson(S(r).Definition); return $"{Levels.All.FirstOrDefault(l => l.key == q.Level).label}; {q.DateFrom}–{q.DateTo}" + (q.Keyword != null ? $"; „{q.Keyword}“" : "") + (q.Devices.Count > 0 ? $"; {q.Devices.Count} Device-Bed." : ""); } catch { return "ungültig"; } } });
         g.Columns.Add(new SheetColumn { Key = "shared", Header = "Gemeinsam", Width = 90, Kind = CellKind.Bool, Editable = r => Mine(S(r)) && (AppState.Can(Perm.AnalysisIdentifying) || AppState.Can(Perm.Admin)), Get = r => S(r).Shared ? "ja" : "nein", Set = async (r, v) => (await Ui.Save(() => AppState.Svc.SaveQuery(new SavedQuery { Id = S(r).Id, Name = S(r).Name, Description = S(r).Description, Shared = v == "ja", Definition = S(r).Definition }))).ok });
         g.Columns.Add(new SheetColumn { Key = "owner", Header = "Eigentümer", Width = 110, Get = r => S(r).Owner });
-        g.Columns.Add(new SheetColumn { Key = "mod", Header = "Geändert", Width = 140, Get = r => S(r).ModifiedAt });
+        g.Columns.Add(new SheetColumn { Key = "mod", Header = "Geändert", Width = 140, Get = r => Labels.Ts(S(r).ModifiedAt, false), SortKey = r => S(r).ModifiedAt });
         g.Columns.Add(new SheetColumn { Key = "run", Header = "", Width = 34, MinWidth = 34, Kind = CellKind.Action, ActionIcon = Icons.Play, HeaderTip = "Ausführen", Sortable = false, CanHide = false });
         g.LoadPrefs();
         async Task Load() { var l = await Ui.Load(() => AppState.Svc.GetSavedQueries()); if (l != null) g.SetRows(l); }

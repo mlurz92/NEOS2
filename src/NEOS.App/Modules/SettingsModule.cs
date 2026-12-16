@@ -154,6 +154,8 @@ public sealed partial class SettingsModule : ModuleView
     static string? Nz(string v) => v.Length == 0 ? null : v;
 
     static Color? Swatch(string? hex) => hex != null && Color.TryParse(hex, out var c) ? c : null;
+    /// <summary>Lesbare Schriftfarbe auf einem Farbfeld (Kontrast nach relativer Leuchtdichte).</summary>
+    static Color? OnSwatch(string? hex) => Swatch(hex) is { } c ? (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B > 150 ? Color.Parse("#1B2A3D") : Colors.White) : null;
 
     static bool ValidColor(string v) => v.Length == 0 || Color.TryParse(v, out _);
 
@@ -178,7 +180,7 @@ public sealed partial class SettingsModule : ModuleView
                 break;
             case "choice":
                 var opts = options ?? Array.Empty<(string, string)>();
-                var combo = new ComboBox { ItemsSource = opts.Select(o => o.l).ToList(), SelectedIndex = Math.Max(0, opts.ToList().FindIndex(o => o.v == cur)), IsEnabled = editable, MinWidth = 260 };
+                var combo = new ComboBox { ItemsSource = opts.Select(o => o.l).ToList(), SelectedIndex = Math.Max(0, opts.ToList().FindIndex(o => o.v == cur)), IsEnabled = editable, MinWidth = 260, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left };
                 combo.SelectionChanged += async (_, _) => { if (combo.SelectedIndex >= 0) await Save(opts[combo.SelectedIndex].v); };
                 input = combo;
                 break;
@@ -197,7 +199,7 @@ public sealed partial class SettingsModule : ModuleView
         return g;
     }
 
-    static SheetGrid Grid(string id, double height = 420) => new() { GridId = id, Height = height, EmptyText = "Keine Einträge" };
+    static SheetGrid Grid(string id, double height = 420) => new() { GridId = id, Height = height, EmptyText = "Keine Einträge", VerticalAlignment = VerticalAlignment.Top };
 
     // ================================================================ 1 Allgemeine Einstellungen
 
@@ -244,29 +246,30 @@ public sealed partial class SettingsModule : ModuleView
     {
         if (!Admin) return Readonly("Die Benutzerverwaltung ist Administratoren vorbehalten.");
         var g = Grid("set.users", 460);
+        g.ShrinkToFit = true; g.ShrinkLimit = 0.75; // alle Spalten inkl. „Aktiv“ ohne Querbildlauf sichtbar (ab ca. 1440 px Fensterbreite)
         UserAccount U(object r) => (UserAccount)r;
         var roles = Perm.Roles.Select(r => (r.Key, r.Value.label)).ToList();
         g.RowKey = r => U(r).Id;
-        g.Columns.Add(new SheetColumn { Key = "user", Header = "Benutzername", Width = 120, Bold = true, Get = r => U(r).Username, Editable = _ => true, Set = (r, v) => v.Length < 3 ? Fail("Benutzername zu kurz.") : P("users", U(r).Id, "username", v.ToLowerInvariant(), U(r).Username) });
-        g.Columns.Add(new SheetColumn { Key = "display", Header = "Anzeigename", Width = 170, Get = r => U(r).DisplayName, Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "display_name", Nz(v), U(r).DisplayName) });
-        g.Columns.Add(new SheetColumn { Key = "pos", Header = "Funktion", Width = 120, Get = r => U(r).Position, Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "position", Nz(v), U(r).Position) });
+        g.Columns.Add(new SheetColumn { Key = "user", Header = "Benutzername", Width = 112, Bold = true, Get = r => U(r).Username, Editable = _ => true, Set = (r, v) => v.Length < 3 ? Fail("Benutzername zu kurz.") : P("users", U(r).Id, "username", v.ToLowerInvariant(), U(r).Username) });
+        g.Columns.Add(new SheetColumn { Key = "display", Header = "Anzeigename", Width = 160, Get = r => U(r).DisplayName, Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "display_name", Nz(v), U(r).DisplayName) });
+        g.Columns.Add(new SheetColumn { Key = "active", Header = "Aktiv", Width = 54, Kind = CellKind.Bool, Get = r => U(r).Active ? "ja" : "nein", Editable = r => U(r).Username != AppState.Session.Username, Set = (r, v) => P("users", U(r).Id, "active", v == "ja" ? 1L : 0L, U(r).Active ? 1L : 0L) });
+        g.Columns.Add(new SheetColumn { Key = "pos", Header = "Funktion", Width = 136, Get = r => U(r).Position, Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "position", Nz(v), U(r).Position), Kind = CellKind.Choice, Options = _ => NEOS.Core.Models.StaffFunctions.With(new[] { "Systemverwaltung", "Wissenschaft", "Gast" }.Concat(Md.Staff.Select(s => s.Function))) });
         g.Columns.Add(new SheetColumn
         {
-            Key = "staff", Header = "Mitarbeiter", Width = 110, Kind = CellKind.Choice, OptionsOnly = true, Options = _ => Planning.StaffOpts(), Editable = _ => true,
+            Key = "staff", Header = "Mitarbeiter", Width = 96, Kind = CellKind.Choice, OptionsOnly = true, Options = _ => Planning.StaffOpts(), Editable = _ => true,
             Get = r => Md.S(U(r).StaffId)?.Display, Tooltip = r => Md.S(U(r).StaffId)?.FullName,
             Set = async (r, v) => { long? id = null; if (v.Length > 0) { var s = Md.FindStaff(v); if (s == null) return await Fail("Unbekannter Mitarbeiter."); id = s.Id; } return await P("users", U(r).Id, "staff_id", id, U(r).StaffId); },
         });
         g.Columns.Add(new SheetColumn
         {
-            Key = "role", Header = "Rolle", Width = 190, Kind = CellKind.Choice, OptionsOnly = true, Options = _ => roles.Select(x => x.label).ToList(), Editable = _ => true,
+            Key = "role", Header = "Rolle", Width = 176, Kind = CellKind.Choice, OptionsOnly = true, Options = _ => roles.Select(x => x.label).ToList(), Editable = _ => true,
             Get = r => Perm.Roles.TryGetValue(U(r).Role, out var x) ? x.label : U(r).Role,
             Set = async (r, v) => { var k = roles.FirstOrDefault(x => x.label == v).Key; return k == null ? await Fail("Bitte Rolle aus der Liste wählen.") : await P("users", U(r).Id, "role", k, U(r).Role); },
         });
-        g.Columns.Add(new SheetColumn { Key = "perms", Header = "Individuelle Rechte", Width = 150, Get = r => string.IsNullOrWhiteSpace(U(r).Permissions) ? "gemäß Rolle" : $"{U(r).Permissions!.Split(',').Length} Rechte", Tooltip = r => U(r).Permissions });
-        g.Columns.Add(new SheetColumn { Key = "win", Header = "Windows-Kennung", Width = 70, Kind = CellKind.Bool, Get = r => U(r).WindowsLogin ? "ja" : "nein", Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "windows_login", v == "ja" ? 1L : 0L, U(r).WindowsLogin ? 1L : 0L), HeaderTip = "Automatische Anmeldung, wenn der Windows-Benutzername dem NEOS-Benutzernamen entspricht" });
-        g.Columns.Add(new SheetColumn { Key = "active", Header = "Aktiv", Width = 54, Kind = CellKind.Bool, Get = r => U(r).Active ? "ja" : "nein", Editable = r => U(r).Username != AppState.Session.Username, Set = (r, v) => P("users", U(r).Id, "active", v == "ja" ? 1L : 0L, U(r).Active ? 1L : 0L) });
-        g.Columns.Add(new SheetColumn { Key = "must", Header = "PW-Wechsel", Width = 74, Kind = CellKind.Bool, Get = r => U(r).MustChangePassword ? "ja" : "nein", Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "must_change_password", v == "ja" ? 1L : 0L, U(r).MustChangePassword ? 1L : 0L), HeaderTip = "Passwortänderung bei nächster Anmeldung erzwingen" });
-        g.Columns.Add(new SheetColumn { Key = "last", Header = "Letzte Anmeldung", Width = 130, Get = r => U(r).LastLogin });
+        g.Columns.Add(new SheetColumn { Key = "perms", Header = "Rechte", Width = 96, Visible = false, HeaderTip = "Individuelle Rechte (abweichend von der Rolle) – über das Menü „…“ bearbeiten", Get = r => string.IsNullOrWhiteSpace(U(r).Permissions) ? "gemäß Rolle" : $"{U(r).Permissions!.Split(',').Length} Rechte", Tooltip = r => U(r).Permissions });
+        g.Columns.Add(new SheetColumn { Key = "win", Header = "Win-Login", Width = 84, Kind = CellKind.Bool, Get = r => U(r).WindowsLogin ? "ja" : "nein", Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "windows_login", v == "ja" ? 1L : 0L, U(r).WindowsLogin ? 1L : 0L), HeaderTip = "Automatische Anmeldung, wenn der Windows-Benutzername dem NEOS-Benutzernamen entspricht" });
+        g.Columns.Add(new SheetColumn { Key = "must", Header = "PW-Wechsel", Width = 92, Kind = CellKind.Bool, Get = r => U(r).MustChangePassword ? "ja" : "nein", Editable = _ => true, Set = (r, v) => P("users", U(r).Id, "must_change_password", v == "ja" ? 1L : 0L, U(r).MustChangePassword ? 1L : 0L), HeaderTip = "Passwortänderung bei nächster Anmeldung erzwingen" });
+        g.Columns.Add(new SheetColumn { Key = "last", Header = "Letzte Anmeldung", Width = 136, Get = r => Labels.Ts(U(r).LastLogin, false), SortKey = r => U(r).LastLogin });
         g.Columns.Add(new SheetColumn { Key = "more", Header = "", Width = 30, MinWidth = 30, Kind = CellKind.Action, ActionIcon = Icons.DotsHorizontal, Sortable = false, CanHide = false });
         g.LoadPrefs();
         async Task Load() { var l = await Ui.Load(() => Svc.GetUsers()); if (l != null) g.SetRows(l.OrderBy(u => u.Username).ToList()); }
@@ -385,8 +388,8 @@ public sealed partial class SettingsModule : ModuleView
         g.RowKey = r => L(r).Id;
         g.Columns.Add(new SheetColumn { Key = "name", Header = "Bezeichnung", Width = 220, Bold = true, CanHide = false, Editable = _ => can, Get = r => L(r).Name, Set = (r, v) => v.Length == 0 ? Fail("Bezeichnung erforderlich.") : P("lookups", L(r).Id, "name", v, L(r).Name) });
         g.Columns.Add(new SheetColumn { Key = "short", Header = "Kürzel", Width = 80, Editable = _ => can, Get = r => L(r).ShortCode, Set = (r, v) => P("lookups", L(r).Id, "short_code", Nz(v), L(r).ShortCode) });
-        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = _ => can, Get = r => L(r).Color, CellBackground = r => Swatch(L(r).Color), HeaderTip = "Hex-Farbwert, z. B. #1F5FA8", Set = (r, v) => ValidColor(v) ? P("lookups", L(r).Id, "color", Nz(v), L(r).Color) : Fail("Ungültige Farbe (z. B. #1F5FA8).") });
-        g.Columns.Add(new SheetColumn { Key = "text", Header = "Textfarbe", Width = 90, Editable = _ => can, Get = r => L(r).TextColor, CellBackground = r => Swatch(L(r).TextColor), Visible = cat is Cat.Station or Cat.Status or Cat.Workarea or Cat.DutyType or Cat.ConsentStatus, Set = (r, v) => ValidColor(v) ? P("lookups", L(r).Id, "text_color", Nz(v), L(r).TextColor) : Fail("Ungültige Farbe.") });
+        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = _ => can, Get = r => L(r).Color, CellBackground = r => Swatch(L(r).Color), Foreground = r => OnSwatch(L(r).Color), HeaderTip = "Hex-Farbwert, z. B. #1F5FA8", Set = (r, v) => ValidColor(v) ? P("lookups", L(r).Id, "color", Nz(v), L(r).Color) : Fail("Ungültige Farbe (z. B. #1F5FA8).") });
+        g.Columns.Add(new SheetColumn { Key = "text", Header = "Textfarbe", Width = 90, Editable = _ => can, Get = r => L(r).TextColor, CellBackground = r => string.IsNullOrWhiteSpace(L(r).TextColor) ? null : Swatch(L(r).Color) ?? Colors.White, Foreground = r => Swatch(L(r).TextColor), HeaderTip = "Schriftfarbe; Vorschau auf der Hintergrundfarbe (leer = automatisch kontrastierend)", Visible = cat is Cat.Station or Cat.Status or Cat.Workarea or Cat.DutyType or Cat.ConsentStatus, Set = (r, v) => ValidColor(v) ? P("lookups", L(r).Id, "text_color", Nz(v), L(r).TextColor) : Fail("Ungültige Farbe.") });
         if (FlagsByCat.TryGetValue(cat, out var flags))
             g.Columns.Add(new SheetColumn
             {
@@ -444,7 +447,7 @@ public sealed partial class SettingsModule : ModuleView
         void Show(string cat)
         {
             sel = cat; Prefs.Set("set.md.cat", cat);
-            foreach (var (k, b) in buttons) b.Classes.Set("primary", k == cat);
+            foreach (var (k, b) in buttons) Look.SetBtnKind(b, k == cat ? "primary" : "secondary");
             if (cat == "staff") { host.Child = StaffGrid(); return; }
             var def = GeneralCats.First(c => c.cat == cat);
             host.Child = Group(def.label, def.icon, LookupGrid(cat, height: 440));
@@ -482,8 +485,8 @@ public sealed partial class SettingsModule : ModuleView
             Key = "short", Header = "Kürzel", Width = 80, Editable = Ed, Get = r => S(r).ShortCode,
             Set = (r, v) => v.Length > 0 && Md.Staff.Any(s => s.Id != S(r).Id && string.Equals(s.ShortCode, v, StringComparison.OrdinalIgnoreCase)) ? Fail("Kürzel bereits vergeben.") : P("staff", S(r).Id, "short_code", Nz(v), S(r).ShortCode),
         });
-        g.Columns.Add(new SheetColumn { Key = "func", Header = "Funktion", Width = 150, Editable = Ed, Get = r => S(r).Function, Set = (r, v) => P("staff", S(r).Id, "function", Nz(v), S(r).Function), Options = _ => Md.Staff.Select(s => s.Function).Where(f => !string.IsNullOrEmpty(f)).Distinct().ToList()!, Kind = CellKind.Choice });
-        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = Ed, Get = r => S(r).Color, CellBackground = r => Swatch(S(r).Color), Set = (r, v) => ValidColor(v) ? P("staff", S(r).Id, "color", Nz(v), S(r).Color) : Fail("Ungültige Farbe.") });
+        g.Columns.Add(new SheetColumn { Key = "func", Header = "Funktion", Width = 150, Editable = Ed, Get = r => S(r).Function, Set = (r, v) => P("staff", S(r).Id, "function", Nz(v), S(r).Function), Options = _ => NEOS.Core.Models.StaffFunctions.With(Md.Staff.Select(s => s.Function)), Kind = CellKind.Choice, Tooltip = _ => "Auswahl (Chefarzt/Chefärztin, Leitender Oberarzt, Oberarzt, Facharzt, Assistenzarzt, MTR, Pflege, Sekretariat …) oder freie Eingabe" });
+        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = Ed, Get = r => S(r).Color, CellBackground = r => Swatch(S(r).Color), Foreground = r => OnSwatch(S(r).Color), Set = (r, v) => ValidColor(v) ? P("staff", S(r).Id, "color", Nz(v), S(r).Color) : Fail("Ungültige Farbe.") });
         g.Columns.Add(new SheetColumn { Key = "sort", Header = "Reihenfolge", Width = 84, Kind = CellKind.Number, Align = TextAlignment.Right, Editable = Ed, Get = r => S(r).SortOrder.ToString(), SortKey = r => S(r).SortOrder, Set = (r, v) => int.TryParse(v, out var i) ? P("staff", S(r).Id, "sort_order", (long)i, (long)S(r).SortOrder) : Fail("Bitte eine Zahl eingeben.") });
         g.Columns.Add(new SheetColumn { Key = "active", Header = "Aktiv", Width = 54, Kind = CellKind.Bool, Editable = Ed, Get = r => S(r).Active ? "ja" : "nein", Set = (r, v) => P("staff", S(r).Id, "active", v == "ja" ? 1L : 0L, S(r).Active ? 1L : 0L) });
         g.LoadPrefs();
@@ -772,7 +775,7 @@ public sealed partial class SettingsModule : ModuleView
         g.Columns.Add(new SheetColumn { Key = "group", Header = "Gruppe", Width = 150, Editable = Ed, Get = r => R(r).GroupLabel, Set = (r, v) => PR(r, "group_label", Nz(v), R(r).GroupLabel) });
         g.Columns.Add(new SheetColumn { Key = "label", Header = "Zeile", Width = 260, Bold = true, Editable = Ed, Get = r => R(r).Label, Set = (r, v) => v.Length == 0 ? Fail("Zeilenbezeichnung erforderlich.") : PR(r, "label", v, R(r).Label) });
         g.Columns.Add(new SheetColumn { Key = "time", Header = "Zeit", Width = 110, Editable = Ed, Get = r => R(r).TimeText, Set = (r, v) => PR(r, "time_text", Nz(v), R(r).TimeText) });
-        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = Ed, Get = r => R(r).Color, CellBackground = r => Swatch(R(r).Color), Set = (r, v) => ValidColor(v) ? PR(r, "color", Nz(v), R(r).Color) : Fail("Ungültige Farbe.") });
+        g.Columns.Add(new SheetColumn { Key = "color", Header = "Farbe", Width = 90, Editable = Ed, Get = r => R(r).Color, CellBackground = r => Swatch(R(r).Color), Foreground = r => OnSwatch(R(r).Color), Set = (r, v) => ValidColor(v) ? PR(r, "color", Nz(v), R(r).Color) : Fail("Ungültige Farbe.") });
         g.Columns.Add(new SheetColumn { Key = "icon", Header = "Symbol", Width = 100, Kind = CellKind.Choice, Options = _ => icons, Editable = Ed, Get = r => R(r).Icon, Set = (r, v) => PR(r, "icon", Nz(v), R(r).Icon) });
         g.Columns.Add(new SheetColumn { Key = "h", Header = "Min. Höhe", Width = 76, Kind = CellKind.Number, Editable = Ed, Get = r => R(r).MinHeight?.ToString(), Set = (r, v) => v.Length == 0 ? PR(r, "min_height", null, R(r).MinHeight) : int.TryParse(v, out var i) && i is >= 20 and <= 300 ? PR(r, "min_height", (long)i, R(r).MinHeight) : Fail("20–300 Pixel.") });
         g.Columns.Add(new SheetColumn { Key = "key", Header = "Schlüssel", Width = 110, Visible = false, Get = r => R(r).RowKey, HeaderTip = "Stabiler Zeilenschlüssel (Verknüpfung mit Diensten und wiederkehrenden Einträgen)" });

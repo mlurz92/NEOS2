@@ -77,6 +77,8 @@ public sealed class SheetGrid : Control
     public bool AutoHeight { get; set; }
     /// <summary>Spalten proportional verkleinern statt horizontal zu scrollen (kompakte Karten).</summary>
     public bool ShrinkToFit { get; set; }
+    /// <summary>Kleinster Skalierungsfaktor für nicht dehnbare Spalten bei ShrinkToFit (darunter erscheint die horizontale Bildlaufleiste).</summary>
+    public double ShrinkLimit { get; set; } = 0.6;
     /// <summary>Layoutbedingt ausgeblendete Spalten (unabhängig von Benutzereinstellungen).</summary>
     public HashSet<string> AutoHidden { get; } = new();
     private bool Shown(SheetColumn c) => c.Visible && !AutoHidden.Contains(c.Key);
@@ -311,21 +313,28 @@ public sealed class SheetGrid : Control
         double avail = width - (_vbarVisible ? 12 : 0);
         double extra = Math.Max(0, avail - total);
         double stretchSum = _vis.Sum(c => c.Stretch);
-        // ShrinkToFit: zuerst dehnbare Spalten (Bemerkung o. ä.) bis 70 px, dann übrige breite Spalten proportional; schmale (≤ 60 px) bleiben.
+        // ShrinkToFit: zuerst dehnbare Spalten (Bemerkung o. ä.) bis 70 px, dann übrige breite Textspalten proportional; kompakte Spalten (≤ 100 px: Datum, Zeit, Status) bleiben unverändert.
         var target = _vis.Select(c => c.Width).ToArray();
         if (ShrinkToFit && width > 0 && total > avail)
         {
             double over = total - avail;
-            for (int i = 0; i < _vis.Count && over > 0; i++)
-                if (_vis[i].Stretch > 0 && target[i] > 70) { var d = Math.Min(over, target[i] - 70); target[i] -= d; over -= d; }
+            // gleichmäßig über alle dehnbaren Spalten verteilen (Wasserstandsverfahren), keine unter 70 px
+            for (int guard = 0; guard < 8 && over > 0.5; guard++)
+            {
+                var idx = Enumerable.Range(0, _vis.Count).Where(i => _vis[i].Stretch > 0 && target[i] > 70.5).ToList();
+                if (idx.Count == 0) break;
+                double share = over / idx.Count;
+                foreach (var i in idx) { var d = Math.Min(share, target[i] - 70); target[i] -= d; over -= d; }
+            }
             if (over > 0)
             {
                 double flex = 0;
-                for (int i = 0; i < _vis.Count; i++) if (target[i] > 60 && _vis[i].Stretch == 0) flex += target[i];
+                for (int i = 0; i < _vis.Count; i++) if (target[i] > 100 && _vis[i].Stretch == 0) flex += target[i];
                 if (flex > 0)
                 {
-                    double f = Math.Max(0.6, (flex - over) / flex);
-                    for (int i = 0; i < _vis.Count; i++) if (target[i] > 60 && _vis[i].Stretch == 0) target[i] = Math.Max(64, target[i] * f);
+                    double f = Math.Max(ShrinkLimit, (flex - over) / flex);
+                    // Kopfzeilentext bleibt lesbar: keine Spalte schmaler als ihre Überschrift (Näherung 7,2 px je Zeichen + Innenabstand)
+                    for (int i = 0; i < _vis.Count; i++) if (target[i] > 100 && _vis[i].Stretch == 0) target[i] = Math.Max(Math.Min(target[i], Math.Max(64, _vis[i].Header.Length * 7.2 + 18)), target[i] * f);
                 }
             }
         }
@@ -636,9 +645,15 @@ public sealed class SheetGrid : Control
         bool pending = _pending.ContainsKey(key);
         if (col.Kind == CellKind.Action)
         {
-            if (col.ActionIcon != null)
-                using (ctx.PushTransform(Matrix.CreateScale(0.66, 0.66) * Matrix.CreateTranslation(x + (w - 16) / 2, y + (h - 16) / 2)))
-                    ctx.DrawGeometry(BMuted, null, G(col.ActionIcon));
+            // zeilenabhängiges Symbol (z. B. Erledigt-Kreis) hat Vorrang vor dem festen Aktionssymbol
+            var aIcon = col.Icon?.Invoke(row) ?? col.ActionIcon;
+            if (aIcon != null)
+            {
+                var aBrush = col.Icon?.Invoke(row) != null && col.IconColor?.Invoke(row) is { } ic ? new SolidColorBrush(ic) : BMuted;
+                var sc = col.Icon != null ? 0.75 : 0.66;
+                using (ctx.PushTransform(Matrix.CreateScale(sc, sc) * Matrix.CreateTranslation(x + (w - 24 * sc) / 2, y + (h - 24 * sc) / 2)))
+                    ctx.DrawGeometry(aBrush, null, G(aIcon));
+            }
             return;
         }
         if (col.Kind == CellKind.Bool)

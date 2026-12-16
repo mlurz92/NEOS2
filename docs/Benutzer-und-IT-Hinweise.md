@@ -1,7 +1,7 @@
 # NEOS – Betriebs-, Installations- und IT-Hinweise
 
 **NEOS – Neuroradiologisches Organisations- und Ressourcen-System**
-Klinik für Neuroradiologie · Klinikum St. Georg Leipzig · Version 1.1.0
+Klinik für Neuroradiologie · Klinikum St. Georg Leipzig · Version 1.2.0
 
 > **PRODUKTIVBETRIEB im Kliniknetz.** Die dezentrale Peer-Architektur und der Betrieb im klinikeigenen Netzwerk sind durch die Klinik-IT freigegeben. Die Clients kommunizieren ausschließlich direkt untereinander über ihre **Windows-PC-Namen**. Schulungs-/Testbestände mit fiktiven Daten werden in **getrennten** Programm-/Datenordnern geführt und sind überall als TESTBETRIEB gekennzeichnet.
 
@@ -120,12 +120,14 @@ Beim ersten Start auf einem Rechner fragt der Assistent **„NEOS einrichten“*
 - Build aller Projekte; Integrationstest (Bootstrap, Anmeldung, Kernfunktionen) unter Linux **und** im Release-Build auf Windows (GitHub Actions, windows-latest).
 - PC-Namen: Bereinigung/Validierung (`\\NAME`, FQDN, IPv4/IPv6, ungültige Eingaben), Auflösung des eigenen PC-Namens, verständliche Meldung bei nicht auflösbaren Namen (Unit-Tests).
 - Mehrknotentest mit 3 Clients, **adressiert über den PC-Namen** (Namensauflösung bei jedem Verbindungsaufbau): Netzgründung, Beitritt per Vollkopie, gegenseitige mTLS-Registrierung, gleichzeitige konkurrierende Änderungen und Löschungen über 30 s, transitive Weiterleitung, anschließender Nachlauf → **identischer fachlicher Datenstand (Digest) inkl. identischer Konfliktliste auf allen Clients, keine zurückgestellten Einträge**.
-- Headless-Oberflächentest: Öffnen aller 11 Module, aller Einstellungsabschnitte und aller Auswertungsansichten ohne Laufzeitfehler (Screenshots).
+- Referenzdatensatz der Auswertungslogik (fiktiv, xUnit): keine Doppelzählung bei mehreren Prozeduren/Devices/Beteiligten, Alter zum Interventionszeitpunkt inkl. Geburtstagsgrenze, Device-Ein-/Ausschluss und Device-Kombinationen, Stichwortsuche (UND/ODER/NICHT, Phrase, Platzhalter), Deskriptivstatistik mit fehlenden Werten, Zählebenen (Intervention/Patient/Materialposition). Gesamt 25/25 Tests bestanden.
+- Headless-Oberflächentest: Öffnen aller 11 Module, aller 17 Einstellungsabschnitte, aller Auswertungsansichten, Peer-Dialoge, Tastaturkürzel und Versionsinformationen ohne Laufzeitfehler, visuell geprüft bei **1600 × 940** und **1280 × 800** (Screenshots).
 
 **Nicht durchgeführt (bei Inbetriebnahme durch Klinik/IT vorzunehmen):**
 - Inbetriebnahmetest auf den Windows-10/11-Zielrechnern im Kliniknetz (Installer, Verknüpfungen, Firewall-Regel, DNS-Auflösung der PC-Namen, Virenschutz) – Checkliste: Abschnitt 4.3/4.4, „Alle prüfen“ muss für jeden Client „OK“ melden.
 - Last-/Langzeittest mit > 3 Clients und > 100 000 Interventionen; Ausfallsimulation (Stromausfall, Netzunterbrechung während Vollkopie).
 - Penetrationstest/Sicherheitsprüfung, Datenschutz-Folgenabschätzung, Barrierefreiheitsprüfung.
+- Darstellung bei Windows-Anzeigeskalierung 125–200 % auf realer Hardware (headless nur 100 %).
 - Fachliche Abnahme durch die Klinik für Neuroradiologie.
 
 ## 9. Fehlerdiagnose
