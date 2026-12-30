@@ -714,7 +714,10 @@ public sealed partial class SettingsModule
     Control BuildRelease()
     {
         var ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "?";
-        var built = File.GetLastWriteTime(Environment.ProcessPath ?? Path.Combine(AppConfig.BaseDirectory, "NEOS.exe"));
+        var meta = typeof(MainWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "NeosBuildUtc")?.Value;
+        var built = DateTime.TryParse(meta, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var b)
+            ? b.ToLocalTime() : File.GetLastWriteTime(Environment.ProcessPath ?? Path.Combine(AppConfig.BaseDirectory, "NEOS.exe"));
         return Scroll(
             Group("Version", Icons.InformationOutline, KeyValue(
                 ("NEOS", ver), ("Build", built.ToString("dd.MM.yyyy HH:mm")), ("Datenbankschema", Schema.CurrentVersion.ToString()), ("Peer-Protokoll", PeerNode.ProtocolVersion.ToString()),
@@ -754,7 +757,7 @@ public sealed partial class SettingsModule
         "• Sicherungen werden geprüft, aber nicht anwendungsseitig verschlüsselt – Ablage nur auf einem von der Klinik-IT freigegebenen, verschlüsselten und versionierten Speicherort.\n" +
         "• Die Pseudonymisierungs-Zuordnungstabelle wird bewusst nicht synchronisiert (verbleibt lokal je Client).\n" +
         "• Konflikterkennung: gleichzeitige Änderungen desselben Feldes werden über hybride logische Zeitstempel erkannt; nacheinander auf getrennten Clients ohne zwischenzeitlichen Abgleich vorgenommene Änderungen gelten ebenfalls als Konflikt und werden zur Prüfung aufbewahrt.\n" +
-        "• Sicherheitsprüfung nach OWASP Top 10:2025 (Version 1.2.1), Befunde behoben; Bericht im Quellcode unter docs/Sicherheitspruefung-OWASP-Top10.md.\n• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste, Adressierung per PC-Name) unter Linux; Integrationstests zusätzlich im Windows-Release-Build; Referenzdatensatz der Auswertungslogik (Zählweisen, Alter, Device-Bedingungen, Stichwortsuche, Deskriptivstatistik); Oberflächentests headless bei 1600 × 940 und 1280 × 800.\n" +
+        "• Sicherheitsprüfung nach OWASP Top 10:2025 (ab Version 1.2.1), Befunde behoben; Bericht im Quellcode unter docs/Sicherheitspruefung-OWASP-Top10.md.\n• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste, Adressierung per PC-Name) unter Linux; Integrationstests zusätzlich im Windows-Release-Build; Referenzdatensatz der Auswertungslogik (Zählweisen, Alter, Device-Bedingungen, Stichwortsuche, Deskriptivstatistik); Oberflächentests headless bei 1600 × 940 und 1280 × 800.\n" +
         "• Nicht durchgeführt: Test auf Windows-Zielrechnern der Klinik, Lasttest mit mehr als 3 Clients und Datenbeständen > 100 000 Terminen, Penetrationstest, Test mit Klinik-Firewall/Proxy, Barrierefreiheitsprüfung, Ausfallsimulation mit Stromausfall.\n" +
         "• Code-Signatur der EXE und des Installers liegt nicht vor (Windows SmartScreen-Hinweis möglich).";
 }
