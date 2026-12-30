@@ -6,7 +6,11 @@ namespace NEOS.Core.Util;
 
 public static class PasswordHasher
 {
-    public const int Iterations = 210_000;
+    /// <summary>PBKDF2-HMAC-SHA256 mit 600 000 Iterationen (OWASP Password Storage Cheat Sheet). Ältere Hashes werden bei der nächsten Anmeldung neu berechnet.</summary>
+    public const int Iterations = 600_000;
+    /// <summary>Zulässiger Bereich gespeicherter Iterationszahlen (Schutz vor manipulierten bzw. unsinnigen Werten).</summary>
+    public const int MinIterations = 100_000, MaxIterations = 5_000_000;
+    private static readonly byte[] DummySalt = RandomNumberGenerator.GetBytes(16);
 
     public static (string hash, string salt, int iterations) Hash(string password)
     {
@@ -17,11 +21,19 @@ public static class PasswordHasher
 
     public static bool Verify(string password, string hash, string salt, int iterations)
     {
-        if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(salt)) return false;
-        var h = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), Convert.FromBase64String(salt),
-            iterations, HashAlgorithmName.SHA256, 32);
-        return CryptographicOperations.FixedTimeEquals(h, Convert.FromBase64String(hash));
+        if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(salt) || iterations < MinIterations || iterations > MaxIterations) { Dummy(password); return false; }
+        byte[] saltBytes, expected;
+        try { saltBytes = Convert.FromBase64String(salt); expected = Convert.FromBase64String(hash); }
+        catch (FormatException) { Dummy(password); return false; }
+        var h = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), saltBytes, iterations, HashAlgorithmName.SHA256, 32);
+        return CryptographicOperations.FixedTimeEquals(h, expected);
     }
+
+    /// <summary>Gleicher Rechenaufwand wie eine echte Prüfung (unbekannter Benutzer): verhindert das Erkennen gültiger Benutzernamen über die Antwortzeit.</summary>
+    public static void Dummy(string password) =>
+        Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), DummySalt, Iterations, HashAlgorithmName.SHA256, 32);
+
+    public static bool NeedsRehash(long? iterations) => (iterations ?? 0) < Iterations;
 }
 
 public static class Text

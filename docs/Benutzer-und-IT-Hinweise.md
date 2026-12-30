@@ -50,7 +50,12 @@ Beim ersten Start auf einem Rechner fragt der Assistent **„NEOS einrichten“*
 
 - Beim Anlegen der Datenbank Die Erststart-Zugangsdaten werden **zufällig erzeugt und nur einmal angezeigt** (keine im Quellcode hinterlegten Zugangsdaten). Das Administratorpasswort muss bei der ersten Anmeldung geändert werden.
 - Die Wahl wird in `NEOS.config.json` gespeichert (`SetupDone`, `DemoDataOnFirstStart`, `TestUsersOnFirstStart`; Standard ohne Assistent: Produktivbetrieb ohne fiktive Daten). Für eine unbeaufsichtigte Verteilung kann eine vorbereitete `NEOS.config.json` mit `"SetupDone": true` neben `NEOS.exe` abgelegt werden.
-- Passwörter werden mit PBKDF2-SHA256 gespeichert; nach 5 Fehlversuchen innerhalb von 15 min wird das Konto an diesem Client für 5 min gesperrt (jeder Fehlversuch wird protokolliert); die Sitzung sperrt nach einstellbarer Inaktivität (Standard 30 min).
+- Passwörter werden mit PBKDF2-SHA256 (600 000 Iterationen) gespeichert; ältere Hashes werden bei der nächsten Anmeldung automatisch neu berechnet. Nach 5 Fehlversuchen innerhalb von 15 min wird das Konto an diesem Client für 5 min gesperrt (jeder Fehlversuch und die Sperre werden protokolliert); die Sitzung sperrt nach einstellbarer Inaktivität (Standard 30 min). Ein verlangter Passwortwechsel wird serverseitig erzwungen.
+- Automatische Windows-Anmeldung nur mit Domänenkonto (lokale Windows-Konten gleichen Namens werden ignoriert).
+- Das Schlüsselpasswort des Gerätezertifikats (`Data\Zertifikat\client.key`) ist per Windows-DPAPI an den Rechner gebunden. Wird ein Datenordner auf einen anderen PC kopiert, dort den Ordner `Data\Zertifikat` entfernen; NEOS erzeugt eine neue Geräteidentität, deren Fingerabdruck auf den anderen Clients neu eingetragen werden muss.
+- Peer-Port: Nicht eingetragene Gegenstellen werden direkt nach dem Verbindungsaufbau abgewiesen; höchstens 32 gleichzeitige Verbindungen.
+- Bei jedem Start und nach jeder Wiederherstellung entfernt NEOS alle Datenbank-Trigger und legt nur die eigenen neu an (Schutz vor manipulierten Sicherungen).
+- Sicherheitsprüfung nach OWASP Top 10:2025 mit allen Befunden, Maßnahmen und Restrisiken: `docs/Sicherheitspruefung-OWASP-Top10.md` im Quellcode-Repository.
 
 ## 4. Dezentraler Peer-Betrieb (kein Server)
 

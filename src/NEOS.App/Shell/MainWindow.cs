@@ -466,7 +466,9 @@ public sealed class MainWindow : Window
             ShowLogin(Ui.Msg(err), connectionProblem: true);
             return;
         }
-        // Windows-Anmeldung (nur Einzelplatzbetrieb: über das Netzwerk nicht fälschungssicher)
+        // Windows-Anmeldung: nur mit Domänenkonto. Ein lokales Windows-Konto gleichen Namens (Domäne = PC-Name) wird nicht
+        // akzeptiert, da es auf jedem Rechner beliebig angelegt werden könnte.
+        if (!string.Equals(Environment.UserDomainName, Environment.MachineName, StringComparison.OrdinalIgnoreCase))
         {
             var s = await Task.Run(() => { try { return AppState.Svc.LoginWindows(Environment.UserName); } catch { return null; } });
             if (s != null) { await CompleteLogin(s); return; }

@@ -462,6 +462,20 @@ Installer erneut ausführen (oder portable Programmdateien ersetzen). `Data` und
 - **Pseudonymisierung** mit stabilen projektbezogenen Pseudonymen; Zuordnungstabelle lokal und getrennt; pseudonymisierte Daten bleiben personenbezogene Daten im Sinne der DSGVO.
 - **Test- und Produktivdaten strikt getrennt** (eigene Ordner, Kennzeichnung TESTBETRIEB in Statusleiste, Ausdrucken und Exporten).
 - **Ruhende Daten:** Schutz über die Betriebssystemverschlüsselung des Arbeitsplatzes (BitLocker/EFS) und die Zugriffsrechte des Datenordners.
+- **Sicherheitsprüfung nach OWASP Top 10:2025** (Version 1.2.1): alle zehn Kategorien auf die Angriffsfläche einer Desktop-/Peer-Anwendung übertragen und geprüft; Befunde behoben. Vollständiger Bericht: [`docs/Sicherheitspruefung-OWASP-Top10.md`](docs/Sicherheitspruefung-OWASP-Top10.md).
+
+| Schutzmaßnahme | Umsetzung |
+|---|---|
+| Passwörter | PBKDF2-HMAC-SHA256, **600 000 Iterationen**, 16 Byte Salt, zeitkonstanter Vergleich; ältere Hashes werden bei der Anmeldung automatisch neu berechnet; gleiche Antwortzeit für unbekannte Benutzernamen |
+| Pflicht-Passwortwechsel | serverseitig erzwungen: bis zur Änderung ist keine andere Aktion möglich; neues Passwort ≠ altes |
+| Kontosperre | 5 Fehlversuche in 15 min → 5 min Sperre; Fehlversuche und Sperre im Änderungsprotokoll |
+| Windows-Anmeldung | nur mit Domänenkonto und ausdrücklich zugeordnetem NEOS-Benutzer |
+| Zugriffskontrolle | Rechteprüfung in der Dienstschicht vor jeder Aktion; Änderungsverlauf patientenbezogener Daten nur mit Recht „Patientenbezogene Planungsdaten“; Filter nach Patienten-ID/Fallnummer nur mit Recht „Identifizierende Daten in Auswertungen“ |
+| Geräteschlüssel | Schlüsselpasswort des Gerätezertifikats per **Windows-DPAPI** (lokaler Computer) verschlüsselt; ältere Klartextdateien werden automatisch umgestellt |
+| Peer-Port | nicht eingetragene Gegenstellen werden unmittelbar nach dem TLS-Handshake abgewiesen (keine Anfrage wird gelesen), Handshake-Zeitlimit 20 s, max. 32 gleichzeitige Verbindungen |
+| Datenbankintegrität | bei jedem Start und jeder Wiederherstellung werden alle Datenbank-Trigger entfernt und ausschließlich aus dem Programmcode neu angelegt (Schutz vor manipulierten Sicherungen/Datenkopien) |
+| Injection | SQL vollständig parametrisiert, Tabellen/Spalten nur aus festen Positivlisten; CSV-Export neutralisiert Formeln; Excel-Zellen nie als Formel |
+| Lieferkette | NuGet-Schwachstellenprüfung (hohe/kritische Befunde brechen den Build ab), GitHub Actions auf Commit-SHAs fixiert, Dependabot, SHA-256-Prüfsummen der Release-Dateien |
 
 ---
 
@@ -519,7 +533,7 @@ NEOS2/
 │     ├─ Modules/           11 Module + Detaildialoge + Einstellungen
 │     ├─ UI/                Theme, SheetGrid, Charts, Dialoge, Toasts, Labels, Icons
 │     └─ Assets/            Logo, Icon, Schriften (Inter)
-├─ tests/NEOS.Tests/        xUnit: Integration, PC-Namen, Referenzdatensatz Auswertungen
+├─ tests/NEOS.Tests/        xUnit: Integration, PC-Namen, Referenzdatensatz Auswertungen, Sicherheit
 ├─ tools/
 │  ├─ NEOS.Setup/           Installer/Deinstaller
 │  ├─ NEOS.SyncTest/        Mehrknoten-Konvergenztest
@@ -562,14 +576,17 @@ tools/build-release.sh
 | Prüfung | Ergebnis |
 |---|---|
 | Build aller Projekte (Linux und Windows-Release-Build) | erfolgreich |
-| xUnit-Tests (25): Bootstrap/Anmeldung/Kernfunktionen, PC-Namen-Bereinigung/-Validierung/-Auflösung, **Referenzdatensatz der Auswertungslogik** (keine Doppelzählung, Alter zum Interventionszeitpunkt inkl. Geburtstagsgrenze, Device-Ein-/Ausschluss und -Kombination, Stichwortsuche, Deskriptivstatistik mit fehlenden Werten, Zählebenen) | 25/25 bestanden, zusätzlich im Windows-Release-Workflow |
+| xUnit-Tests (37): Bootstrap/Anmeldung/Kernfunktionen, PC-Namen-Bereinigung/-Validierung/-Auflösung, **Referenzdatensatz der Auswertungslogik** (keine Doppelzählung, Alter zum Interventionszeitpunkt inkl. Geburtstagsgrenze, Device-Ein-/Ausschluss und -Kombination, Stichwortsuche, Deskriptivstatistik mit fehlenden Werten, Zählebenen), **12 Sicherheitstests** (Pflicht-Passwortwechsel, Hash-Neuberechnung, manipulierte Iterationszahl, Fehlversuch-/Sperrprotokoll, Rechte für Verlauf/Filter/Schreibzugriffe, Trigger-Bereinigung, Systemtabellen in der Replikation, Abweisung fremder Peers, Portprüfung, CSV-Formelschutz) | 37/37 bestanden, zusätzlich im Windows-Release-Workflow |
+| Paketprüfung `dotnet list package --vulnerable --include-transitive` | keine verwundbaren Pakete |
+| Code-Review nach OWASP Top 10:2025 | 9 Befunde in 7 Kategorien behoben, siehe Prüfbericht |
 | Mehrknotentest mit 3 Clients, adressiert über den PC-Namen: Netzgründung, Beitritt per Vollkopie, gegenseitige mTLS-Registrierung, gleichzeitige konkurrierende Änderungen und Löschungen, Offline-Client, transitive Weiterleitung, Nachlauf | **identischer Datenstand (Digest) inkl. identischer Konfliktliste auf allen Clients**, keine zurückgestellten Einträge |
 | Headless-Oberflächentest: alle 11 Module, alle 17 Einstellungsbereiche, alle Auswertungsansichten, Peer-Dialoge, Tastaturkürzel, Versionsinformationen bei **1600 × 940** und **1280 × 800** | ohne Laufzeitfehler, visuell geprüft |
 
 **Nicht durchgeführt (bei Inbetriebnahme durch Klinik/IT vorzunehmen):**
 - Inbetriebnahmetest auf den Windows-10/11-Zielrechnern im Kliniknetz (Installer, Verknüpfungen, Firewall-Regel, DNS-Auflösung der PC-Namen, Virenschutz) – „Alle prüfen“ muss für jeden Client „OK“ melden.
 - Last-/Langzeittest mit mehr als 3 Clients und mehr als 100 000 Interventionen; Ausfallsimulation (Stromausfall, Netzunterbrechung während Vollkopie).
-- Test mit Klinik-Firewall/Proxy, Penetrationstest/Sicherheitsprüfung, Datenschutz-Folgenabschätzung, Barrierefreiheitsprüfung.
+- Test mit Klinik-Firewall/Proxy, externer Penetrationstest, Fuzzing des Peer-Protokolls, Datenschutz-Folgenabschätzung, Barrierefreiheitsprüfung.
+- DPAPI-Umstellung des Geräteschlüssels auf einem realen Windows-Klinikrechner (Code nur im Windows-Release-Build kompiliert; unter Linux greift die Klartext-Ausweichlösung).
 - Test bei Windows-Anzeigeskalierung 125–200 % auf realer Hardware (headless nur 100 %).
 - Fachliche Abnahme durch die Klinik für Neuroradiologie.
 
@@ -584,12 +601,16 @@ tools/build-release.sh
 | Konflikterkennung | nacheinander auf getrennten Clients ohne zwischenzeitlichen Abgleich vorgenommene Änderungen desselben Feldes gelten ebenfalls als Konflikt (eher zu viele als zu wenige) |
 | Aktualität | geschlossene/offline Clients erhalten Änderungen erst beim nächsten gemeinsamen Online-Zeitraum |
 | Code-Signatur | `NEOS.exe` und Installer nicht signiert → SmartScreen-Hinweis möglich; Signatur mit klinikeigenem Zertifikat empfohlen |
-| Windows-Anmeldung | nur bei ausdrücklicher Zuordnung zu einem NEOS-Benutzer |
+| Windows-Anmeldung | nur mit Domänenkonto und ausdrücklicher Zuordnung zu einem NEOS-Benutzer |
+| Vertrauensmodell | eingetragene Clients und Administratoren sind vollständig vertrauenswürdig (serverlose Replikation aller fachlichen Daten) |
+| Zwischenablage | Strg+C überträgt Zellinhalte unverändert; in Excel eingefügte Texte mit führendem „=“ werden dort als Formel gelesen (Exporte sind neutralisiert) |
+| Datenordner kopieren | Geräteschlüssel ist an den Rechner gebunden: auf einem anderen PC Ordner `Data\Zertifikat` entfernen, neue Geräteidentität auf den anderen Clients eintragen |
 
 ---
 
 ## 18. Weiterführende Dokumentation
 - [Betriebs-, Installations- und IT-Hinweise](docs/Benutzer-und-IT-Hinweise.md) (im Release als `LIESMICH.md`)
+- [Sicherheitsprüfung nach OWASP Top 10:2025](docs/Sicherheitspruefung-OWASP-Top10.md)
 - [Bildschirmansichten](docs/screenshots)
 - Gestaltungsvorlagen: [`docs/design`](docs/design)
 

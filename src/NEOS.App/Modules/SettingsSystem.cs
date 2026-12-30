@@ -208,6 +208,7 @@ public sealed partial class SettingsModule
         if (value is string s && s.Trim().Length == 0) return await Fail("Wert erforderlich.");
         var col = field switch { "name" => "name", "host" => "host", "port" => "port", _ => throw new ArgumentException(field) };
         if (field == "host") { try { value = PeerNode.NormalizeHost((string)value); } catch (ArgumentException ex) { return await Fail(ex.Message); } }
+        if (field == "port") { try { PeerNode.ValidatePort(Convert.ToInt32(value)); } catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidCastException or OverflowException) { return await Fail(ex.Message); } }
         using (var c = AppState.LocalContext!.Db.Open())
             c.Execute($"UPDATE repl_peers SET {col}=@v, last_error=NULL WHERE id=@id", new { v = value is string t ? t.Trim() : value, id = p.Id });
         await Ui.Save(() => Svc.LogPeerChange("peer_update", $"Client {p.Name}: {field} → {value}"));
@@ -753,7 +754,7 @@ public sealed partial class SettingsModule
         "• Sicherungen werden geprüft, aber nicht anwendungsseitig verschlüsselt – Ablage nur auf einem von der Klinik-IT freigegebenen, verschlüsselten und versionierten Speicherort.\n" +
         "• Die Pseudonymisierungs-Zuordnungstabelle wird bewusst nicht synchronisiert (verbleibt lokal je Client).\n" +
         "• Konflikterkennung: gleichzeitige Änderungen desselben Feldes werden über hybride logische Zeitstempel erkannt; nacheinander auf getrennten Clients ohne zwischenzeitlichen Abgleich vorgenommene Änderungen gelten ebenfalls als Konflikt und werden zur Prüfung aufbewahrt.\n" +
-        "• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste, Adressierung per PC-Name) unter Linux; Integrationstests zusätzlich im Windows-Release-Build; Referenzdatensatz der Auswertungslogik (Zählweisen, Alter, Device-Bedingungen, Stichwortsuche, Deskriptivstatistik); Oberflächentests headless bei 1600 × 940 und 1280 × 800.\n" +
+        "• Sicherheitsprüfung nach OWASP Top 10:2025 (Version 1.2.1), Befunde behoben; Bericht im Quellcode unter docs/Sicherheitspruefung-OWASP-Top10.md.\n• Getestet: automatisierter Mehrknotentest (3 Clients, gleichzeitige Änderungen, Löschungen, Beitritt per Vollkopie, Konvergenz identischer Datenstände inkl. Konfliktliste, Adressierung per PC-Name) unter Linux; Integrationstests zusätzlich im Windows-Release-Build; Referenzdatensatz der Auswertungslogik (Zählweisen, Alter, Device-Bedingungen, Stichwortsuche, Deskriptivstatistik); Oberflächentests headless bei 1600 × 940 und 1280 × 800.\n" +
         "• Nicht durchgeführt: Test auf Windows-Zielrechnern der Klinik, Lasttest mit mehr als 3 Clients und Datenbeständen > 100 000 Terminen, Penetrationstest, Test mit Klinik-Firewall/Proxy, Barrierefreiheitsprüfung, Ausfallsimulation mit Stromausfall.\n" +
         "• Code-Signatur der EXE und des Installers liegt nicht vor (Windows SmartScreen-Hinweis möglich).";
 }
