@@ -1350,7 +1350,7 @@ public sealed class SheetGrid : Control
     {
         var cb = TopLevel.GetTopLevel(this)?.Clipboard;
         if (cb == null || _ar < 0) return;
-        var text = await cb.GetTextAsync();
+        var text = await cb.TryGetTextAsync();
         if (string.IsNullOrEmpty(text)) return;
         var data = ParseTsv(text.TrimEnd('\r', '\n'));
         if (data.Count == 0) return;
@@ -1489,15 +1489,20 @@ public sealed class SheetGrid : Control
         if (DragFormat == null || DragPayload == null) return;
         var rows = SelectedRows();
         if (rows.Count == 0) return;
-        var data = new DataObject();
-        data.Set(DragFormat, DragPayload(rows));
-        try { await DragDrop.DoDragDrop(e, data, DragDropEffects.Move | DragDropEffects.Copy); }
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(Fmt(DragFormat), DragPayload(rows)));
+        try { await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move | DragDropEffects.Copy); }
         catch (Exception ex) { ErrorLog.Write("Drag&Drop", ex); }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DataFormat<string>> _formats = new();
+    /// <summary>Anwendungsinternes Datenformat für Ziehen und Ablegen (Bezeichner nur aus Buchstaben, Ziffern, Punkt und Bindestrich).</summary>
+    public static DataFormat<string> Fmt(string name) => _formats.GetOrAdd(name, n =>
+        DataFormat.CreateStringApplicationFormat(System.Text.RegularExpressions.Regex.Replace(n, "[^A-Za-z0-9.-]", "-")));
+
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        if (DragFormat != null && DropPayload != null && e.Data.Contains(DragFormat))
+        if (DragFormat != null && DropPayload != null && e.DataTransfer.Contains(Fmt(DragFormat)))
         {
             e.DragEffects = (e.KeyModifiers & KeyModifiers.Control) != 0 ? DragDropEffects.Copy : DragDropEffects.Move;
             var h = Hit(e.GetPosition(this));
@@ -1509,8 +1514,8 @@ public sealed class SheetGrid : Control
 
     private async void OnDrop(object? sender, DragEventArgs e)
     {
-        if (DragFormat == null || DropPayload == null || !e.Data.Contains(DragFormat)) return;
-        var payload = e.Data.Get(DragFormat) as string;
+        if (DragFormat == null || DropPayload == null || !e.DataTransfer.Contains(Fmt(DragFormat))) return;
+        var payload = e.DataTransfer.TryGetValue(Fmt(DragFormat));
         if (payload == null) return;
         var h = Hit(e.GetPosition(this));
         var target = h.r >= 0 && h.r < _rows.Count ? _rows[h.r] : null;

@@ -287,9 +287,7 @@ public sealed class MonthModule : ModuleView, IDateNavigable
         DragDrop.SetAllowDrop(cell, true);
         cell.AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
-#pragma warning disable CS0618
-            bool ok = Planning.CanPlan && (e.Data.Contains(Planning.DragFormat) || e.Data.Contains(ConsentGrid.DragFormat));
-#pragma warning restore CS0618
+            bool ok = Planning.CanPlan && (e.DataTransfer.Contains(SheetGrid.Fmt(Planning.DragFormat)) || e.DataTransfer.Contains(SheetGrid.Fmt(ConsentGrid.DragFormat)));
             e.DragEffects = !ok ? DragDropEffects.None : (e.KeyModifiers & KeyModifiers.Control) != 0 ? DragDropEffects.Copy : DragDropEffects.Move;
             cell.BorderBrush = ok ? Look.B(Look.Accent) : cell.BorderBrush;
             e.Handled = true;
@@ -299,10 +297,8 @@ public sealed class MonthModule : ModuleView, IDateNavigable
         {
             e.Handled = true;
             cell.BorderBrush = day == today ? Look.BlueBrush : Look.LineStrongBrush;
-#pragma warning disable CS0618
-            if (e.Data.Get(Planning.DragFormat) is string p) await Planning.Drop(p, DateUtil.Iso(day), null, (e.KeyModifiers & KeyModifiers.Control) != 0);
-            else if (e.Data.Get(ConsentGrid.DragFormat) is string pc) await ConsentGrid.Drop(pc, DateUtil.Iso(day));
-#pragma warning restore CS0618
+            if (e.DataTransfer.TryGetValue(SheetGrid.Fmt(Planning.DragFormat)) is string p) await Planning.Drop(p, DateUtil.Iso(day), null, (e.KeyModifiers & KeyModifiers.Control) != 0);
+            else if (e.DataTransfer.TryGetValue(SheetGrid.Fmt(ConsentGrid.DragFormat)) is string pc) await ConsentGrid.Drop(pc, DateUtil.Iso(day));
         });
         cell.DoubleTapped += async (_, e) =>
         {
@@ -379,12 +375,11 @@ public sealed class MonthModule : ModuleView, IDateNavigable
             var p = e.GetPosition(chip);
             if (Math.Abs(p.X - p0.X) + Math.Abs(p.Y - p0.Y) < 6) return;
             dragging = true;
-#pragma warning disable CS0618
-            var data = new DataObject();
-            if (a != null) data.Set(Planning.DragFormat, a.Id.ToString()); else data.Set(ConsentGrid.DragFormat, ConsentGrid.Payload(new[] { c! }));
-            try { await DragDrop.DoDragDrop(e, data, DragDropEffects.Move | DragDropEffects.Copy); }
+            var data = new DataTransfer();
+            data.Add(a != null ? DataTransferItem.Create(SheetGrid.Fmt(Planning.DragFormat), a.Id.ToString())
+                               : DataTransferItem.Create(SheetGrid.Fmt(ConsentGrid.DragFormat), ConsentGrid.Payload(new[] { c! })));
+            try { await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move | DragDropEffects.Copy); }
             catch (Exception ex) { ErrorLog.Write("Drag&Drop Kalender", ex); }
-#pragma warning restore CS0618
             down = null;
         };
         chip.PointerReleased += (_, e) =>

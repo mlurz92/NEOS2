@@ -10,6 +10,10 @@
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Build-Zeitpunkt (UTC) fest im Programm hinterlegt; unabhängig vom Dateidatum nach Kopieren/Installation -->
+    <AssemblyMetadata Include="NeosBuildUtc" Value="$([System.DateTime]::UtcNow.ToString('o'))" />
+  </ItemGroup>
+  <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup>

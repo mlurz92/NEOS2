@@ -575,8 +575,8 @@ tools/build-release.sh
 **Durchgeführt (automatisiert, ausschließlich fiktive Daten):**
 | Prüfung | Ergebnis |
 |---|---|
-| Build aller Projekte (Linux und Windows-Release-Build) | erfolgreich |
-| xUnit-Tests (37): Bootstrap/Anmeldung/Kernfunktionen, PC-Namen-Bereinigung/-Validierung/-Auflösung, **Referenzdatensatz der Auswertungslogik** (keine Doppelzählung, Alter zum Interventionszeitpunkt inkl. Geburtstagsgrenze, Device-Ein-/Ausschluss und -Kombination, Stichwortsuche, Deskriptivstatistik mit fehlenden Werten, Zählebenen), **12 Sicherheitstests** (Pflicht-Passwortwechsel, Hash-Neuberechnung, manipulierte Iterationszahl, Fehlversuch-/Sperrprotokoll, Rechte für Verlauf/Filter/Schreibzugriffe, Trigger-Bereinigung, Systemtabellen in der Replikation, Abweisung fremder Peers, Portprüfung, CSV-Formelschutz) | 37/37 bestanden, zusätzlich im Windows-Release-Workflow |
+| Build aller Projekte (Linux und Windows-Release-Build) | erfolgreich, **0 Warnungen** |
+| xUnit-Tests (38): Bootstrap/Anmeldung/Kernfunktionen, PC-Namen-Bereinigung/-Validierung/-Auflösung, **Referenzdatensatz der Auswertungslogik** (keine Doppelzählung, Alter zum Interventionszeitpunkt inkl. Geburtstagsgrenze, Device-Ein-/Ausschluss und -Kombination, Stichwortsuche, Deskriptivstatistik mit fehlenden Werten, Zählebenen), **13 Sicherheitstests** (Pflicht-Passwortwechsel, Geräteschlüssel-Ablage inkl. Umstellung alter Klartextdateien, Hash-Neuberechnung, manipulierte Iterationszahl, Fehlversuch-/Sperrprotokoll, Rechte für Verlauf/Filter/Schreibzugriffe, Trigger-Bereinigung, Systemtabellen in der Replikation, Abweisung fremder Peers, Portprüfung, CSV-Formelschutz) | 38/38 bestanden, zusätzlich im Windows-Release-Workflow (dort mit echter Windows-DPAPI) |
 | Paketprüfung `dotnet list package --vulnerable --include-transitive` | keine verwundbaren Pakete |
 | Code-Review nach OWASP Top 10:2025 | 9 Befunde in 7 Kategorien behoben, siehe Prüfbericht |
 | Mehrknotentest mit 3 Clients, adressiert über den PC-Namen: Netzgründung, Beitritt per Vollkopie, gegenseitige mTLS-Registrierung, gleichzeitige konkurrierende Änderungen und Löschungen, Offline-Client, transitive Weiterleitung, Nachlauf | **identischer Datenstand (Digest) inkl. identischer Konfliktliste auf allen Clients**, keine zurückgestellten Einträge |
@@ -586,7 +586,8 @@ tools/build-release.sh
 - Inbetriebnahmetest auf den Windows-10/11-Zielrechnern im Kliniknetz (Installer, Verknüpfungen, Firewall-Regel, DNS-Auflösung der PC-Namen, Virenschutz) – „Alle prüfen“ muss für jeden Client „OK“ melden.
 - Last-/Langzeittest mit mehr als 3 Clients und mehr als 100 000 Interventionen; Ausfallsimulation (Stromausfall, Netzunterbrechung während Vollkopie).
 - Test mit Klinik-Firewall/Proxy, externer Penetrationstest, Fuzzing des Peer-Protokolls, Datenschutz-Folgenabschätzung, Barrierefreiheitsprüfung.
-- DPAPI-Umstellung des Geräteschlüssels auf einem realen Windows-Klinikrechner (Code nur im Windows-Release-Build kompiliert; unter Linux greift die Klartext-Ausweichlösung).
+- DPAPI-Umstellung des Geräteschlüssels auf einem realen Windows-Klinikrechner (automatisiert nur auf dem Windows-Build-Rechner von GitHub geprüft).
+- Ziehen und Ablegen mit der Maus (Termine, Aufklärungen, Kalender) nach Umstellung auf die aktuelle Avalonia-Schnittstelle: Datenformat automatisiert geprüft, die Mausbedienung selbst nur auf realem Windows prüfbar.
 - Test bei Windows-Anzeigeskalierung 125–200 % auf realer Hardware (headless nur 100 %).
 - Fachliche Abnahme durch die Klinik für Neuroradiologie.
 

@@ -189,6 +189,24 @@ public class SecurityTests : IDisposable
     }
 
     [Fact]
+    public void DeviceKey_Roundtrip_And_LegacyMigration()
+    {
+        var f = Path.Combine(_dir, "geheim.key");
+        SecretStore.Write(f, "Geraeteschluessel-123");
+        Assert.Equal("Geraeteschluessel-123", SecretStore.Read(f));
+        if (OperatingSystem.IsWindows()) Assert.StartsWith("dpapi:", File.ReadAllText(f)); // unter Windows nie im Klartext
+        File.WriteAllText(f, "Alt-Klartext-1\n");                                        // Datei einer früheren Version
+        Assert.Equal("Alt-Klartext-1", SecretStore.Read(f));
+        if (OperatingSystem.IsWindows()) Assert.DoesNotContain("Alt-Klartext-1", File.ReadAllText(f)); // automatisch umgestellt
+        Assert.Equal("Alt-Klartext-1", SecretStore.Read(f));
+        // Gerätezertifikat bleibt nach der Umstellung ladbar und unverändert
+        var dir = Path.Combine(_dir, "geraet"); Directory.CreateDirectory(dir);
+        var fp1 = Certificates.Fingerprint(PeerNode.LoadOrCreateCert(dir, "PC-TEST"));
+        var fp2 = Certificates.Fingerprint(PeerNode.LoadOrCreateCert(dir, "PC-TEST"));
+        Assert.Equal(fp1, fp2);
+    }
+
+    [Fact]
     public void PeerPort_IsValidated()
     {
         Assert.Throws<ArgumentException>(() => PeerNode.ValidatePort(0));
