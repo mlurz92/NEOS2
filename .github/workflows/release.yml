@@ -48,7 +48,7 @@ jobs:
           Get-ChildItem dist/*.exe, dist/*.zip | Where-Object Name -ne payload.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt
       - name: Release
         if: steps.v.outputs.exists == 'false'
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: v${{ steps.v.outputs.version }}
           name: NEOS ${{ steps.v.outputs.version }}
