@@ -332,9 +332,18 @@ public sealed class QueryEngine
 
     public const string BaseFrom = "FROM appointments a LEFT JOIN patients p ON p.id=a.patient_id LEFT JOIN cases c ON c.id=a.case_id";
 
+    /// <summary>Filter, die eine Einzelperson direkt bestimmen (Patienten-ID, Fallnummer) – auch im erweiterten Abfragegenerator.</summary>
+    public static bool UsesIdentifyingFilter(QueryDefinition q)
+    {
+        static bool G(ConditionGroup? g) => g != null && (g.Conditions.Any(c => c.Field is "patient_no" or "case_no") || g.Groups.Any(G));
+        return !string.IsNullOrWhiteSpace(q.PatientNo) || !string.IsNullOrWhiteSpace(q.CaseNo) || G(q.Advanced);
+    }
+
     public QueryResult Execute(SqliteConnection con, QueryDefinition q, bool allowIdentifying, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
+        if (!allowIdentifying && UsesIdentifyingFilter(q))
+            throw new NeosException("Filter nach Patienten-ID bzw. Fallnummer erfordert die Berechtigung „Identifizierende Daten in Auswertungen“ bzw. einen personenbezogenen Export (sonst wären Einzelpersonen über den Filter re-identifizierbar).", "forbidden");
         var where = BuildWhere(q);
         con.Execute("DROP TABLE IF EXISTS temp._ids; CREATE TEMP TABLE _ids(id INTEGER PRIMARY KEY);");
         con.Execute($"INSERT INTO temp._ids(id) SELECT a.id {BaseFrom} WHERE {where}", _p);

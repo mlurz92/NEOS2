@@ -98,7 +98,7 @@ internal static class Installer
         var manifest = Path.Combine(dir, Program.ManifestName);
         if (File.Exists(manifest))
             foreach (var rel in File.ReadAllLines(manifest).Where(l => l.Length > 0 && !Protected(l)))
-                try { var f = Path.Combine(dir, rel); if (File.Exists(f)) File.Delete(f); } catch { }
+                try { if (Inside(dir, rel) is { } f && File.Exists(f)) File.Delete(f); } catch { }
         var written = new List<string>();
         using (var zip = new ZipArchive(Payload(), ZipArchiveMode.Read))
         {
@@ -110,7 +110,7 @@ internal static class Installer
                 var rel = e.FullName.Replace('/', Path.DirectorySeparatorChar);
                 if (Protected(e.FullName) && File.Exists(Path.Combine(dir, rel))) continue; // vorhandene Daten/Konfiguration nie überschreiben
                 var target = Path.GetFullPath(Path.Combine(dir, rel));
-                if (!target.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) continue; // Schutz vor Pfadmanipulation
+                if (Inside(dir, rel) is null) continue; // Schutz vor Pfadmanipulation (Zip-Slip)
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 e.ExtractToFile(target, true);
                 if (!Protected(e.FullName)) written.Add(e.FullName);
@@ -150,13 +150,21 @@ internal static class Installer
         progress?.Report((100, "Fertig"));
     }
 
+    /// <summary>Vollständiger Pfad nur, wenn er innerhalb des Installationsordners liegt (manipulierte Manifest-/Archiveinträge wie „..\\“ werden ignoriert).</summary>
+    static string? Inside(string dir, string rel)
+    {
+        var root = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, rel));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
     public static void Uninstall(string dir, bool removeData)
     {
         if (AppRunning(dir)) throw new InvalidOperationException("NEOS ist noch geöffnet. Bitte zuerst beenden.");
         var manifest = Path.Combine(dir, Program.ManifestName);
         if (File.Exists(manifest))
             foreach (var rel in File.ReadAllLines(manifest).Where(l => l.Length > 0 && !Protected(l) && l != Program.UninstallerName))
-                try { File.Delete(Path.Combine(dir, rel)); } catch { }
+                try { if (Inside(dir, rel) is { } f) File.Delete(f); } catch { }
         try { File.Delete(manifest); } catch { }
         foreach (var lnk in new[]
         {

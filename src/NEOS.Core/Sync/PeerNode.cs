@@ -92,6 +92,8 @@ public sealed class PeerNode : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly ConcurrentDictionary<long, DateTime> _backoff = new();
+    /// <summary>Höchstzahl gleichzeitig angenommener Verbindungen (Schutz vor Überlastung durch fremde Gegenstellen).</summary>
+    private readonly SemaphoreSlim _inbound = new(32, 32);
     private volatile bool _kick;
     public int Port { get; }
     public string Name { get; }
@@ -123,7 +125,7 @@ public sealed class PeerNode : IDisposable
         var pfx = Path.Combine(dir, "client.pfx");
         var keyFile = Path.Combine(dir, "client.key");
         if (File.Exists(pfx) && File.Exists(keyFile))
-            return X509CertificateLoader.LoadPkcs12FromFile(pfx, File.ReadAllText(keyFile).Trim(), X509KeyStorageFlags.Exportable);
+            return X509CertificateLoader.LoadPkcs12FromFile(pfx, NEOS.Core.Util.SecretStore.Read(keyFile), X509KeyStorageFlags.Exportable);
         using var rsa = RSA.Create(3072);
         var req = new CertificateRequest($"CN=NEOS-Client {name}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
@@ -131,7 +133,7 @@ public sealed class PeerNode : IDisposable
         using var cert = req.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(10));
         var pw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
         File.WriteAllBytes(pfx, cert.Export(X509ContentType.Pfx, pw));
-        File.WriteAllText(keyFile, pw);
+        NEOS.Core.Util.SecretStore.Write(keyFile, pw);
         return X509CertificateLoader.LoadPkcs12FromFile(pfx, pw, X509KeyStorageFlags.Exportable);
     }
 
@@ -156,6 +158,7 @@ public sealed class PeerNode : IDisposable
         var fp = NormalizeFp(p.Fingerprint);
         if (fp.Length != 64) throw new ArgumentException("Der Fingerabdruck muss aus 64 Hexadezimalzeichen bestehen (SHA-256).");
         p.Host = NormalizeHost(p.Host);
+        ValidatePort(p.Port);
         if (c.ExecuteScalar<long>("SELECT count(*) FROM repl_peers WHERE fingerprint=@fp", new { fp }) > 0) throw new ArgumentException("Dieser Client ist bereits eingetragen.");
         return c.ExecuteScalar<long>(@"INSERT INTO repl_peers(name,host,port,fingerprint,enabled,added_at,added_by) VALUES(@n,@h,@p,@fp,1,datetime('now','localtime'),@u); SELECT last_insert_rowid();",
             new { n = string.IsNullOrWhiteSpace(p.Name) ? p.Host.Trim() : p.Name.Trim(), h = p.Host.Trim(), p = p.Port, fp, u = user });
@@ -225,6 +228,11 @@ public sealed class PeerNode : IDisposable
         }
         catch { }
         return (pc, fqdn, ips);
+    }
+
+    public static void ValidatePort(int port)
+    {
+        if (port is < 1024 or > 65535) throw new ArgumentException("Der Port muss zwischen 1024 und 65535 liegen (Standard 47120).");
     }
 
     public static string NormalizeFp(string fp) => new string((fp ?? "").Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
@@ -464,7 +472,8 @@ public sealed class PeerNode : IDisposable
             try { client = await _listener!.AcceptTcpClientAsync(_cts.Token); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { _log("Annahmefehler: " + ex.Message); continue; }
-            _ = Task.Run(() => Handle(client));
+            if (!_inbound.Wait(0)) { client.Dispose(); continue; } // überlastet: Verbindung sofort schließen
+            _ = Task.Run(async () => { try { await Handle(client); } finally { _inbound.Release(); } });
         }
     }
 
@@ -477,7 +486,7 @@ public sealed class PeerNode : IDisposable
             // Zertifikat der Gegenstelle wird unten gegen die eingetragenen Fingerabdrücke geprüft (ohne Eintrag: keine Daten)
             using var ssl = new SslStream(client.GetStream(), false);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-            cts.CancelAfter(TimeSpan.FromMinutes(10));
+            cts.CancelAfter(TimeSpan.FromSeconds(20)); // TLS-Handshake muss zügig erfolgen
             await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
                 ServerCertificate = _cert,
@@ -487,17 +496,18 @@ public sealed class PeerNode : IDisposable
             }, cts.Token);
             PeerInfo? peer;
             using (var c = _ctx.Db.Open()) peer = peerFp == null ? null : Peers(c).FirstOrDefault(p => p.Fingerprint == peerFp && p.Enabled);
+            if (peer == null)
+            {   // Nicht eingetragene oder gesperrte Gegenstelle: Hinweis senden und schließen, ohne eine Anfrage zu lesen
+                await Send(ssl, new PeerMsg { Error = "Dieser Client ist bei der Gegenstelle nicht eingetragen (Fingerabdruck unbekannt)." }, cts.Token);
+                _log($"Abgewiesen: unbekannter Client {client.Client.RemoteEndPoint} {(peerFp is { Length: >= 16 } f ? f[..16] : "ohne Zertifikat")}…");
+                return;
+            }
+            cts.CancelAfter(TimeSpan.FromMinutes(10));
             while (!cts.IsCancellationRequested)
             {
                 var buf = await Frame.ReadAsync(ssl, cts.Token);
                 if (buf is null) break;
-                var req = JsonSerializer.Deserialize<PeerMsg>(buf, Frame.Json)!;
-                if (peer == null)
-                {
-                    await Send(ssl, new PeerMsg { Error = "Dieser Client ist bei der Gegenstelle nicht eingetragen (Fingerabdruck unbekannt)." }, cts.Token);
-                    _log($"Abgewiesen: unbekannter Client {client.Client.RemoteEndPoint} {peerFp?[..16]}…");
-                    break;
-                }
+                var req = JsonSerializer.Deserialize<PeerMsg>(buf, Frame.Json) ?? throw new InvalidDataException("Leere Anfrage");
                 string? net; using (var c = _ctx.Db.Open()) net = NetworkId(c);
                 if (req.M != "snapshot" && req.Network != net) { await Send(ssl, new PeerMsg { Error = "Anderes NEOS-Netz." }, cts.Token); break; }
                 switch (req.M)

@@ -20,7 +20,9 @@ public class SmokeTests
         var ctx = Bootstrap.Initialize(dir, "local", true, true);
         _o.WriteLine($"bootstrap {sw.ElapsedMilliseconds} ms");
         var s = new NeosService(ctx);
-        s.Login("admin", Seed.LastCredentials.First(x => x.user == "admin").password);
+        var adminPw = Seed.LastCredentials.First(x => x.user == "admin").password;
+        s.Login("admin", adminPw);
+        s.ChangePassword(adminPw, adminPw + "-neu1");
         var md = s.GetMasterData();
         var st = s.GetSystemStatus();
         foreach (var kv in st.Counts) _o.WriteLine($"{kv.Key}: {kv.Value}");

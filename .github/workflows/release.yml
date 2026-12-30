@@ -10,8 +10,11 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
       - name: Version
@@ -20,7 +23,6 @@ jobs:
         run: |
           $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           "version=$v" >> $env:GITHUB_OUTPUT
-          git fetch --tags --quiet
           if (git tag --list "v$v") { "exists=true" >> $env:GITHUB_OUTPUT; Write-Host "Release v$v existiert bereits - kein erneuter Build (Version in Directory.Build.props erhoehen)." } else { "exists=false" >> $env:GITHUB_OUTPUT }
       - name: Test
         if: steps.v.outputs.exists == 'false'
@@ -28,6 +30,8 @@ jobs:
         run: |
           $env:NEOS_TEST_PASSWORD = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(18))
           dotnet test tests/NEOS.Tests -c Release
+          dotnet list src/NEOS.App package --vulnerable --include-transitive
+          dotnet list tools/NEOS.Setup package --vulnerable --include-transitive
       - name: Publish
         if: steps.v.outputs.exists == 'false'
         shell: pwsh
@@ -44,7 +48,7 @@ jobs:
           Get-ChildItem dist/*.exe, dist/*.zip | Where-Object Name -ne payload.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist/SHA256SUMS.txt
       - name: Release
         if: steps.v.outputs.exists == 'false'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: v${{ steps.v.outputs.version }}
           name: NEOS ${{ steps.v.outputs.version }}

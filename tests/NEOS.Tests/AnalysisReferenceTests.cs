@@ -28,7 +28,9 @@ public class AnalysisReferenceTests : IDisposable
     {
         var ctx = Bootstrap.Initialize(_dir, "local", demoData: false, testUsers: false);
         _s = new NeosService(ctx);
-        _s.Login("admin", Seed.LastCredentials.First(x => x.user == "admin").password);
+        var adminPw = Seed.LastCredentials.First(x => x.user == "admin").password;
+        _s.Login("admin", adminPw);
+        _s.ChangePassword(adminPw, adminPw + "-neu1");
         var md = _s.GetMasterData();
         long L(string cat, Func<Lookup, bool> f) => md.Of(cat, true).First(f).Id;
         var done = L(Cat.Status, l => l.Has(LookupFlags.Performed));

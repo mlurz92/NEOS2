@@ -63,6 +63,7 @@ public sealed partial class NeosService : INeosService
     private void Need(params string[] anyOf)
     {
         if (_s is null) throw new NeosException("Nicht angemeldet.", "auth");
+        if (_s.MustChangePassword && !_passwordChangeInProgress) throw new NeosException("Bitte zuerst das Passwort ändern.", "auth");
         if (_s.Can(Perm.Admin)) return;
         if (anyOf.Any(_s.Can)) return;
         var labels = anyOf.Select(p => Perm.All.FirstOrDefault(x => x.key == p).label ?? p);
@@ -366,7 +367,7 @@ public sealed partial class NeosService : INeosService
         if (!Def(table).Cols.Contains("sort_order")) throw new NeosException("Tabelle ist nicht sortierbar.", "validation");
         Write((c, tx) =>
         {
-            if (ids.Count > 0) NeedTable(table, c, tx, ids[0], null);
+            foreach (var i in ids.Distinct()) NeedTable(table, c, tx, i, null);
             for (int i = 0; i < ids.Count; i++)
             {
                 var old = c.ExecuteScalar<long?>($"SELECT sort_order FROM {table} WHERE id=@id", new { id = ids[i] }, tx);
@@ -416,6 +417,8 @@ public sealed partial class NeosService : INeosService
     /// <summary>Begrenzung von Anmeldefehlversuchen je Benutzername (lokal, nicht repliziert): 5 Fehlversuche in 15 min → 5 min Sperre.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<DateTime>> _failed = new(StringComparer.OrdinalIgnoreCase);
 
+    private bool _passwordChangeInProgress;
+
     public SessionInfo Login(string username, string password)
     {
         var key = username.Trim();
@@ -429,15 +432,28 @@ public sealed partial class NeosService : INeosService
         }
         var u = Read(c => c.QueryFirstOrDefault<(long id, string username, string? display, string? position, string role, string? perms, string? hash, string? salt, long? iter, long active, long must, long? staff)>(
             "SELECT id, username, display_name, position, role, permissions, password_hash, password_salt, password_iter, active, must_change_password, staff_id FROM users WHERE username=@username", new { username = username.Trim() }));
-        if (u.id == 0 || u.active == 0 || !PasswordHasher.Verify(password, u.hash ?? "", u.salt ?? "", (int)(u.iter ?? PasswordHasher.Iterations)))
+        bool ok = u.id != 0 && PasswordHasher.Verify(password, u.hash ?? "", u.salt ?? "", (int)Math.Clamp(u.iter ?? PasswordHasher.Iterations, 0, int.MaxValue));
+        if (u.id == 0) PasswordHasher.Dummy(password); // gleiche Antwortzeit für unbekannte Benutzernamen
+        if (!ok || u.active == 0)
         {
             _s = null;
-            Write((c, tx) => Audit(c, tx, "login_failed", "users", u.id == 0 ? null : u.id, info: "Benutzer: " + username));
-            lock (fails) fails.Add(DateTime.UtcNow);
+            int count;
+            lock (fails) { fails.Add(DateTime.UtcNow); count = fails.Count; }
+            var shown = username.Length > 64 ? username[..64] + "…" : username;
+            Write((c, tx) =>
+            {
+                Audit(c, tx, "login_failed", "users", u.id == 0 ? null : u.id, info: "Benutzer: " + shown);
+                if (count == 5) Audit(c, tx, "login_locked", "users", u.id == 0 ? null : u.id, info: $"Benutzer: {shown} – 5 Fehlversuche in 15 min, Anmeldung an diesem Client für 5 min gesperrt");
+            });
             Thread.Sleep(400); // Verlangsamung von Rateversuchen
             throw new NeosException("Benutzername oder Passwort ist falsch bzw. das Konto ist deaktiviert.", "auth");
         }
         lock (fails) fails.Clear();
+        if (PasswordHasher.NeedsRehash(u.iter))
+        {   // Hash mit aktueller Iterationszahl neu berechnen (Passwort ist nur in diesem Moment im Klartext bekannt)
+            var (h, s2, it) = PasswordHasher.Hash(password);
+            Write((c, tx) => c.Execute("UPDATE users SET password_hash=@h, password_salt=@s2, password_iter=@it, version=version+1 WHERE id=@id", new { h, s2, it, id = u.id }, tx));
+        }
         return StartSession(u.id, u.username, u.display, u.position, u.role, u.perms, u.must == 1, u.staff);
     }
 
@@ -475,8 +491,10 @@ public sealed partial class NeosService : INeosService
 
     public void ChangePassword(string oldPassword, string newPassword)
     {
-        Need(Perm.View, Perm.Analysis);
+        _passwordChangeInProgress = true;
+        try { Need(Perm.View, Perm.Analysis); } finally { _passwordChangeInProgress = false; }
         ValidatePassword(newPassword);
+        if (newPassword == oldPassword) throw new NeosException("Das neue Passwort muss sich vom bisherigen unterscheiden.", "validation");
         var u = Read(c => c.QueryFirst<(string? hash, string? salt, long? iter)>("SELECT password_hash, password_salt, password_iter FROM users WHERE id=@id", new { id = _s!.UserId }));
         if (!PasswordHasher.Verify(oldPassword, u.hash ?? "", u.salt ?? "", (int)(u.iter ?? PasswordHasher.Iterations)))
             throw new NeosException("Das bisherige Passwort ist falsch.", "auth");
@@ -571,6 +589,9 @@ public sealed partial class NeosService : INeosService
     {
         Need(Perm.View);
         if (!Tables.ContainsKey(entity)) throw new NeosException("Unzulässige Tabelle.", "forbidden");
+        // Der Verlauf enthält alte/neue Feldwerte: patientenbezogene Bereiche nur mit Recht „Patientenbezogene Planungsdaten einsehen“
+        if (entity is "appointments" or "patients" or "cases" or "consents" or "participants" or "materials") Need(Perm.PatientsView);
+        if (entity == "users") Need(Perm.Admin);
         return Read(c => c.Query<AuditEntry>("SELECT * FROM audit_log WHERE entity=@entity AND entity_id=@id ORDER BY id DESC LIMIT 500", new { entity, id }).ToList());
     }
 }

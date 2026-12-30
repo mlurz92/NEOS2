@@ -65,27 +65,6 @@ internal static class Frame
 
 public static class Certificates
 {
-    /// <summary>Lädt bzw. erzeugt (einmalig) das selbstsignierte Serverzertifikat (RSA 3072, 10 Jahre).</summary>
-    public static X509Certificate2 LoadOrCreate(string dataDir, string hostName)
-    {
-        var pfx = Path.Combine(dataDir, "server-zertifikat.pfx");
-        var keyFile = Path.Combine(dataDir, "server-zertifikat.key");
-        if (File.Exists(pfx) && File.Exists(keyFile))
-            return X509CertificateLoader.LoadPkcs12FromFile(pfx, File.ReadAllText(keyFile).Trim(), X509KeyStorageFlags.Exportable);
-        using var rsa = RSA.Create(3072);
-        var req = new CertificateRequest($"CN=NEOS-Server {hostName}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
-        req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, false));
-        var san = new SubjectAlternativeNameBuilder();
-        san.AddDnsName(hostName); san.AddDnsName("localhost");
-        req.CertificateExtensions.Add(san.Build());
-        using var cert = req.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(10));
-        var pw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-        File.WriteAllBytes(pfx, cert.Export(X509ContentType.Pfx, pw));
-        File.WriteAllText(keyFile, pw);
-        return X509CertificateLoader.LoadPkcs12FromFile(pfx, pw, X509KeyStorageFlags.Exportable);
-    }
-
     public static string Fingerprint(X509Certificate cert) =>
         Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
 

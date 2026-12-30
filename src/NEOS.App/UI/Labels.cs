@@ -20,7 +20,7 @@ public static class Labels
     public static string Action(string? a) => a switch
     {
         "insert" => "angelegt", "update" => "geändert", "delete" => "gelöscht", "move" => "verschoben", "copy" => "kopiert",
-        "login" => "Anmeldung", "login_failed" => "Anmeldung fehlgeschlagen", "logout" => "Abmeldung",
+        "login" => "Anmeldung", "login_failed" => "Anmeldung fehlgeschlagen", "login_locked" => "Konto vorübergehend gesperrt", "logout" => "Abmeldung",
         "password_change" => "Passwort geändert", "password_reset" => "Passwort zurückgesetzt",
         "export" => "Export", "export_personal" => "Export (personenbezogen)", "backup" => "Sicherung", "restore" => "Wiederherstellung",
         "reassign" => "Neuzuordnung", "merge" => "Zusammenführung", "resolve" => "Konflikt gelöst", "seed" => "Erstbefüllung",

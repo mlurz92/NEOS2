@@ -230,8 +230,14 @@ public static class ReplSchema
         if (!peerCols.Contains("peer_version")) c.Execute("ALTER TABLE repl_peers ADD COLUMN peer_version TEXT");
         if (!peerCols.Contains("disabled_at")) c.Execute("ALTER TABLE repl_peers ADD COLUMN disabled_at TEXT");
         using var tx = c.BeginTransaction();
-        foreach (var name in c.Query<string>("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'repl\\_%' ESCAPE '\\'", transaction: tx).ToList())
-            c.Execute($"DROP TRIGGER \"{name}\"", transaction: tx);
+        // Integritätsschutz (z. B. nach Wiederherstellung oder Beitritt per Datenkopie): Es bleiben ausschließlich die von NEOS
+        // selbst erzeugten Trigger bestehen. Alle Trigger werden entfernt; Schreibschutz des Änderungsprotokolls und
+        // Replikationstrigger werden anschließend aus dem Programmcode neu angelegt.
+        foreach (var name in c.Query<string>("SELECT name FROM sqlite_master WHERE type='trigger'", transaction: tx).ToList())
+            c.Execute($"DROP TRIGGER \"{name.Replace("\"", "\"\"")}\"", transaction: tx);
+        if (c.ExecuteScalar<long>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='audit_log'", transaction: tx) > 0)
+            c.Execute(@"CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'Änderungsprotokoll ist schreibgeschützt'); END;
+                        CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'Änderungsprotokoll ist schreibgeschützt'); END;", transaction: tx);
         foreach (var t in ReplicatedTables(c))
         {
             var cols = Columns(c, t).Select(x => x.name).ToList();
@@ -377,7 +383,7 @@ public static class ReplEngine
     static void TryApply(SqliteConnection c, SqliteTransaction tx, ReplEntry e, Dictionary<string, (HashSet<string> cols, List<string> pk)> schema, ApplyResult res, bool fromPending)
     {
         ReplState.Observe(e.Hlc);
-        if (ReplSchema.LocalTables.Contains(e.Tbl) || !System.Text.RegularExpressions.Regex.IsMatch(e.Tbl, "^[a-z_][a-z0-9_]*$"))
+        if (ReplSchema.LocalTables.Contains(e.Tbl) || e.Tbl.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) || !System.Text.RegularExpressions.Regex.IsMatch(e.Tbl, "^[a-z_][a-z0-9_]*$"))
         { Record(c, tx, e); res.Skipped++; return; }
         if (!schema.TryGetValue(e.Tbl, out var sc))
         {
